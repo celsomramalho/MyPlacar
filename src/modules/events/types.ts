@@ -90,6 +90,8 @@ export interface TournamentMatch {
   pair1?: TournamentPair;
   pair2?: TournamentPair;
   status: 'waiting' | 'live' | 'finished';
+  /** Partida finalizada aberta temporariamente para correção do placar, sem entrar ao vivo. */
+  scoreCorrectionOpen?: boolean;
   result?: string;
   scores?: MatchSetScore[];
   /** 0/2 = team 1 serves, 1/3 = team 2 serves; 2/3 indicate partner order. */

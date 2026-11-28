@@ -148,6 +148,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   const team2Code = pair2?.teamCode || (pair2?.teamNumber ? `Time ${pair2.teamNumber}` : '');
 
   const isFinished = match.status === 'finished';
+  const isScoreCorrectionOpen = isFinished && match.scoreCorrectionOpen === true;
+  const canEditScore = canSubmitScore && (!isFinished || isScoreCorrectionOpen);
   const isLive = match.status === 'live';
   const isWaiting = match.status === 'waiting';
 
@@ -237,7 +239,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
     });
   }, [scores]);
 
-  const canTapScore = canSubmitScore && !isFinished && (!!onUndoScore || !!onScoreChange);
+  const canTapScore = canEditScore && (!!onUndoScore || !!onScoreChange);
   const hasAnyScoreActivity = scores.some((score) => Number(score.p1 || 0) > 0 || Number(score.p2 || 0) > 0 || (score.gameP1 && score.gameP1 !== '0') || (score.gameP2 && score.gameP2 !== '0'));
   const canDrawStartingServer = canTapScore && isTennisOrBeach && !hasAnyScoreActivity;
 
@@ -781,7 +783,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={2}
-                disabled={!canSubmitScore || isFinished}
+                disabled={!canEditScore}
                 value={scores[0]?.p1 !== null && scores[0]?.p1 !== undefined ? scores[0].p1 : ''}
                 onChange={(e) => handleScoreInput(0, 'p1', e.target.value)}
                 onBlur={onScoreBlur}
@@ -867,7 +869,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={2}
-                disabled={!canSubmitScore || isFinished}
+                disabled={!canEditScore}
                 value={scores[0]?.p2 !== null && scores[0]?.p2 !== undefined ? scores[0].p2 : ''}
                 onChange={(e) => handleScoreInput(0, 'p2', e.target.value)}
                 onBlur={onScoreBlur}
@@ -931,7 +933,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                     inputMode="numeric"
                     pattern="[0-9]*"
                     maxLength={2}
-                    disabled={!canSubmitScore || isFinished}
+                    disabled={!canEditScore}
                     value={setScore.p1 !== null && setScore.p1 !== undefined ? setScore.p1 : ''}
                     onChange={(e) => handleScoreInput(setIdx, 'p1', e.target.value)}
                     onBlur={onScoreBlur}
@@ -1038,7 +1040,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                     inputMode="numeric"
                     pattern="[0-9]*"
                     maxLength={2}
-                    disabled={!canSubmitScore || isFinished}
+                    disabled={!canEditScore}
                     value={setScore.p2 !== null && setScore.p2 !== undefined ? setScore.p2 : ''}
                     onChange={(e) => handleScoreInput(setIdx, 'p2', e.target.value)}
                     onBlur={onScoreBlur}
@@ -1058,7 +1060,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
       )}
 
       {/* Footer: Data da partida e Finalizar partida (se não finalizado) */}
-      {!isFinished ? (
+      {!isFinished || isScoreCorrectionOpen ? (
         canSubmitScore && (
           <div className="pt-3 mt-3 border-t border-slate-100 space-y-2">
             <div className="flex items-center gap-2">
@@ -1090,7 +1092,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                 }
               >
                 <Check size={14} />
-                Finalizar partida
+                {isScoreCorrectionOpen ? 'Salvar correção' : 'Finalizar partida'}
               </button>
             )}
           </div>
@@ -1141,7 +1143,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           )}
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
-              <Check size={13} className="text-emerald-500" /> Partida finalizada
+              <Check size={13} className="text-emerald-500" /> {isScoreCorrectionOpen ? 'Correção de placar aberta' : 'Partida finalizada'}
             </span>
             {!isReadOnly && canSubmitScore && onReopenMatch && (
               <button

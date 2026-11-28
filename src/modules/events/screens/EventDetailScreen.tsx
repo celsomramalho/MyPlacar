@@ -66,6 +66,7 @@ import { EventRegistrationForm, hasAvailableVacanciesForAthlete } from '../domai
 import { RankingStandingStatsBlock } from '../components/RankingStandingStatsBlock';
 import { Super8StandingStatsBlock } from '../components/Super8StandingStatsBlock';
 import { Super8PredictionPanel } from '../components/Super8PredictionPanel';
+import { Super8FixedTeamsPredictionPanel } from '../components/Super8FixedTeamsPredictionPanel';
 import { TechnicalTieDrawModal } from '../components/TechnicalTieDrawModal';
 import { MatchCard } from '../components/matches/MatchCard';
 import { TeamCard } from '../components/teams/TeamCard';
@@ -1841,6 +1842,9 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   // Classificações calculadas para a categoria ativa (Super 8 e Ranking possuem ranking individual por atleta)
   const isIndividualRanking = isIndividualScoreCategory(activeCategory, event);
+  const isFixedTeamSuper8Category = Boolean(
+    isSuper8 && activeCategory && (activeCategory.scoreTarget || event.scoreTarget) === 'Time'
+  );
 
   const standingsData = useMemo(() => {
     if (!activeCategory) return { teamStandings: [], playerStandings: [] };
@@ -1955,6 +1959,10 @@ export const EventDetailScreen: React.FC<Props> = ({
     activeCategory
   );
   const showSuper8PredictionPanel = Boolean(isSuper8 && isIndividualRanking && activeCategory);
+  const canViewSuper8FixedTeamPredictions = Boolean(
+    userProfile.planType === 'premium' && hasCategoryParticipation && isFixedTeamSuper8Category
+  );
+  const showSuper8FixedTeamPredictionPanel = Boolean(isFixedTeamSuper8Category && activeCategory);
   const predictionAccessMessage = userProfile.planType !== 'premium'
     ? 'Este recurso é exclusivo para contas Premium. O app não reconheceu o Premium nesta sessão; atualize seu perfil e tente novamente.'
     : !hasCategoryParticipation
@@ -2987,6 +2995,21 @@ export const EventDetailScreen: React.FC<Props> = ({
                     {/* ABA: TIMES */}
                     {userCategoryView === 'teams' && (
                       <div className="space-y-3">
+                        {showSuper8FixedTeamPredictionPanel && activeCategory && (
+                          <Super8FixedTeamsPredictionPanel
+                            event={event}
+                            category={activeCategory}
+                            teams={categoryPairs}
+                            matches={categoryMatches}
+                            pairsById={pairsMap}
+                            standings={standingsData.teamStandings}
+                            isSevenGamesFormat={isSevenGamesPredictorFormat}
+                            enabled={canViewSuper8FixedTeamPredictions}
+                            accessMessage={predictionAccessMessage}
+                            premiumAthleteEmail={userProfile.planType === 'premium' ? userProfile.email : undefined}
+                            premiumAthletePin={userProfile.planType === 'premium' ? userProfile.pin : undefined}
+                          />
+                        )}
                         {isRanking && (
                           <RankingHelpIllustrativeCard
                             type="teams"

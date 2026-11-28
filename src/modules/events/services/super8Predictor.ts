@@ -10,12 +10,12 @@ import type {
 import { calculateSuper8PlayerStandings, parseScoresFromMatch } from './matchProgression';
 import { isSuper8Event } from './eventTypeHelpers';
 
-const INITIAL_MU = 25;
-const INITIAL_SIGMA = 8.333;
-const BETA = 8.333;
-const TAU = 0.083;
+export const INITIAL_MU = 25;
+export const INITIAL_SIGMA = 8.333;
+export const BETA = 8.333;
+export const TAU = 0.083;
 const WEAK_PARTNER_PENALTY = 0.15;
-const SIMULATIONS = 1_000;
+export const SIMULATIONS = 1_000;
 
 // Frequencies in the 126 matches from the nine historical 8-player Super 8s.
 const WINNING_SCORE_COUNTS = [64, 39, 19, 4] as const;
@@ -105,7 +105,7 @@ const aliasesFor = (entry: Partial<TournamentEntry>) => [
   entry.nickname ? `name:${normalize(entry.nickname).normalize('NFD').replace(/[\u0300-\u036f]/g, '')}` : '',
 ].filter(Boolean);
 
-const normalCdf = (x: number) => {
+export const normalCdf = (x: number) => {
   const absolute = Math.abs(x);
   const t = 1 / (1 + 0.2316419 * absolute);
   const density = 0.3989423 * Math.exp(-(absolute * absolute) / 2);
@@ -115,7 +115,7 @@ const normalCdf = (x: number) => {
   return x >= 0 ? 1 - tail : tail;
 };
 
-const normalPdf = (x: number) => Math.exp(-(x * x) / 2) / Math.sqrt(2 * Math.PI);
+export const normalPdf = (x: number) => Math.exp(-(x * x) / 2) / Math.sqrt(2 * Math.PI);
 
 const effectiveStrength = (a: Rating, b: Rating) =>
   a.mu + b.mu - WEAK_PARTNER_PENALTY * Math.abs(a.mu - b.mu);
@@ -162,7 +162,7 @@ const updateRatings = (
   });
 };
 
-const seededRandom = (seedText: string) => {
+export const seededRandom = (seedText: string) => {
   let seed = 2166136261;
   for (let i = 0; i < seedText.length; i += 1) {
     seed ^= seedText.charCodeAt(i);
@@ -176,7 +176,7 @@ const seededRandom = (seedText: string) => {
   };
 };
 
-const sampleWinnerGames = (random: () => number) => {
+export const sampleWinnerGames = (random: () => number) => {
   const value = random() * WINNING_SCORE_COUNTS.reduce((sum, count) => sum + count, 0);
   let cumulative = 0;
   for (let index = 0; index < WINNING_SCORES.length; index += 1) {

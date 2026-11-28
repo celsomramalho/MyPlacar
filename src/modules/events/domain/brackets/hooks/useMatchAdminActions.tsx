@@ -420,8 +420,8 @@ export function useMatchAdminActions({
           : m.court || hasAnyScore
             ? 'live'
             : 'waiting';
-      let winnerPairId: string | undefined = m.winnerPairId;
-      let loserPairId: string | undefined = m.loserPairId;
+      let winnerPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.winnerPairId;
+      let loserPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.loserPairId;
 
       if (status === 'finished') {
         if (setsWon1 > setsWon2) {
@@ -534,8 +534,8 @@ export function useMatchAdminActions({
           : m.court || hasAnyScore
             ? 'live'
             : 'waiting';
-      let winnerPairId: string | undefined = m.winnerPairId;
-      let loserPairId: string | undefined = m.loserPairId;
+      let winnerPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.winnerPairId;
+      let loserPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.loserPairId;
 
       if (status === 'finished') {
         if (setsWon1 > setsWon2) {
@@ -681,6 +681,7 @@ export function useMatchAdminActions({
       return {
         ...m,
         status: 'finished' as const,
+        scoreCorrectionOpen: false,
         winnerPairId: winnerPairId || m.pair1Id,
         loserPairId: loserPairId || m.pair2Id,
         pair1: p1Obj ? minifyPairForStorage(p1Obj) : m.pair1,
@@ -812,9 +813,8 @@ export function useMatchAdminActions({
       if (m.id !== matchId) return m;
       return {
         ...m,
-        status: 'live' as const,
-        winnerPairId: undefined,
-        loserPairId: undefined,
+        status: 'finished' as const,
+        scoreCorrectionOpen: true,
       };
     });
 
