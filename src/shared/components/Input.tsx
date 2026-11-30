@@ -34,6 +34,8 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
   const [scanError, setScanError] = useState<string | null>(null);
   const scannerRef = useRef<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scannerStartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scannerSessionRef = useRef(0);
 
   const startListening = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -159,13 +161,16 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
   };
 
   const startScanner = () => {
+    const session = ++scannerSessionRef.current;
     setShowScanner(true);
     setIsCameraLoading(true);
     setScanError(null);
     
-    setTimeout(async () => {
+    if (scannerStartTimeoutRef.current) clearTimeout(scannerStartTimeoutRef.current);
+    scannerStartTimeoutRef.current = setTimeout(async () => {
+      scannerStartTimeoutRef.current = null;
       const element = document.getElementById("qr-reader");
-      if (!element) {
+      if (!element || session !== scannerSessionRef.current) {
         setIsCameraLoading(false);
         return;
       }
@@ -176,6 +181,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
 
       try {
         const Html5QrcodeLib = await loadHtml5Qrcode();
+        if (session !== scannerSessionRef.current) return;
         const html5QrCode = new Html5QrcodeLib("qr-reader", { verbose: false });
         scannerRef.current = html5QrCode;
 
@@ -195,6 +201,15 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
           },
           () => {} 
         );
+
+        // The user may close the overlay while the camera permission prompt or
+        // camera startup is pending. Stop this late-starting scanner as well.
+        if (session !== scannerSessionRef.current) {
+          try { await html5QrCode.stop(); } catch (e) {}
+          try { html5QrCode.clear(); } catch (e) {}
+          if (scannerRef.current === html5QrCode) scannerRef.current = null;
+          return;
+        }
         
         setIsCameraLoading(false);
       } catch (err) {
@@ -209,28 +224,27 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
   };
 
   const stopScanner = () => {
-    // Força o fechamento da UI imediatamente
-    setShowScanner(false);
-    
-    const cleanup = () => {
-      scannerRef.current = null;
-      setScanError(null);
-    };
-
-    if (scannerRef.current) {
-      // Tenta parar a câmera de forma assíncrona mas não bloqueia a UI
-      const scanner = scannerRef.current;
-      const stopPromise = typeof scanner.stop === 'function' 
-        ? scanner.stop() 
-        : Promise.resolve();
-
-      stopPromise.then(() => {
-        try { scanner.clear(); } catch(e) {}
-        cleanup();
-      }).catch(cleanup);
-    } else {
-      cleanup();
+    // Invalida qualquer inicialização em andamento e fecha a interface já.
+    scannerSessionRef.current += 1;
+    if (scannerStartTimeoutRef.current) {
+      clearTimeout(scannerStartTimeoutRef.current);
+      scannerStartTimeoutRef.current = null;
     }
+    setShowScanner(false);
+    setIsCameraLoading(false);
+    setScanError(null);
+
+    // stop() can throw synchronously if startup is incomplete, so normalize it
+    // into a promise and always clear the scanner instance afterwards.
+    const scanner = scannerRef.current;
+    scannerRef.current = null;
+    if (!scanner) return;
+    Promise.resolve()
+      .then(() => typeof scanner.stop === 'function' ? scanner.stop() : undefined)
+      .catch(() => undefined)
+      .then(() => {
+        try { scanner.clear?.(); } catch (e) {}
+      });
   };
 
   useImperativeHandle(ref, () => ({
@@ -241,9 +255,11 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
 
   useEffect(() => {
     return () => {
-      if (scannerRef.current) {
-        try { scannerRef.current.stop(); } catch(e) {}
-      }
+      scannerSessionRef.current += 1;
+      if (scannerStartTimeoutRef.current) clearTimeout(scannerStartTimeoutRef.current);
+      const scanner = scannerRef.current;
+      scannerRef.current = null;
+      if (scanner) Promise.resolve().then(() => scanner.stop?.()).catch(() => undefined);
     };
   }, []);
 
@@ -253,6 +269,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
         <div className="fixed inset-0 z-[10000000] bg-black flex flex-col items-center justify-center p-6 animate-in fade-in duration-300">
           <div className="absolute top-8 right-6 z-[10000002]">
              <button 
+               type="button"
                onClick={stopScanner} 
                className="p-4 bg-white/10 hover:bg-white/20 rounded-full text-white backdrop-blur-xl active:scale-90 transition-all border border-white/20"
              >
@@ -318,6 +335,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
             />
 
             <button 
+              type="button"
               onClick={stopScanner}
               className="w-full px-10 py-4 bg-white/10 text-white rounded-2xl font-black text-xs tracking-widest active:scale-95 transition-all border border-white/20 backdrop-blur-md"
             >

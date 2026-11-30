@@ -411,7 +411,20 @@ export const PartnersScreen: React.FC<Props> = ({ playerQueue, setPlayerQueue, o
 
   const handleAddPartner = (pin: string, nickname: string, origin: 'qrcode' | 'manual', gender?: 'M' | 'F', name?: string) => {
     const cleanPin = normalizePartnerPin(pin);
-    if (!cleanPin || cleanPin === userProfile.pin.toUpperCase()) return;
+    if (!cleanPin) {
+      if (origin === 'qrcode') window.alert('Não foi possível identificar o PIN neste QR code.');
+      return;
+    }
+    if (cleanPin === userProfile.pin.toUpperCase()) {
+      if (origin === 'qrcode') window.alert('Esse QR code contém o seu próprio PIN.');
+      return;
+    }
+    const alreadyPartner = hasPartnerWithPin(partners, cleanPin);
+    if (alreadyPartner && origin === 'qrcode') {
+      const existingPartner = partners.find(partner => normalizePartnerPin(partner.pin) === cleanPin);
+      window.alert(`${existingPartner?.nickname || 'Este usuário'} já é seu parceiro.`);
+      return;
+    }
     setPartners(prev => {
       const next = addPartnerToState(prev, {
         id: `p_${Date.now()}`,
@@ -426,6 +439,7 @@ export const PartnersScreen: React.FC<Props> = ({ playerQueue, setPlayerQueue, o
     });
     setPinInput(''); setLookupName(''); setLookupFullName('');
     if (origin === 'manual') window.alert(`Parceiro ${nickname} adicionado à sua lista.`);
+    if (origin === 'qrcode') window.alert(`Parceiro ${nickname || cleanPin} adicionado à sua lista.`);
   };
 
   const handlePartnerGenderToggle = (id: string, e: React.MouseEvent) => {
