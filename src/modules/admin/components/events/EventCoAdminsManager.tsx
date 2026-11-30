@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Plus, Loader2, X, Search } from 'lucide-react';
+import { ShieldCheck, Plus, Loader2, Trash2 } from 'lucide-react';
 import { getDb, findUserByPin } from '@infra/firebase';
+import { Input } from '@shared/components/Input';
 
 export interface EventCoAdminsManagerProps {
   coAdminPins: string[];
@@ -77,21 +78,25 @@ export const EventCoAdminsManager: React.FC<EventCoAdminsManagerProps> = ({
         </p>
       ) : (
         <div className="space-y-2">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              maxLength={5}
-              value={coAdminPin}
-              disabled={isReadOnlyRegistration}
-              onChange={(e) => setCoAdminPin(e.target.value.toUpperCase())}
-              placeholder="PIN do usuário"
-              className="w-1/3 max-w-[33.333%] min-w-0 flex-none h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-mono font-black text-xs uppercase placeholder:normal-case outline-none"
-            />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <Input
+                type="text"
+                maxLength={5}
+                value={coAdminPin}
+                disabled={isReadOnlyRegistration}
+                onChange={(e) => setCoAdminPin(e.target.value.toUpperCase())}
+                placeholder="PIN do usuário"
+                enableCamera={!isReadOnlyRegistration}
+                onQrCodeResult={(_, pin) => setCoAdminPin(pin)}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 pr-10 font-mono text-xs font-black uppercase outline-none placeholder:normal-case disabled:opacity-60"
+              />
+            </div>
             <button
               type="button"
               onClick={handleAdd}
               disabled={coAdminPin.trim().length !== 5 || isSearchingCoAdminPin || coAdminLookupName === 'Usuário não localizado'}
-              className="px-4 h-11 bg-indigo-600 disabled:opacity-50 text-white font-black text-xs rounded-xl flex items-center gap-1 active:scale-95 transition-all"
+              className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white transition-all active:scale-95 disabled:opacity-50"
             >
               {isSearchingCoAdminPin ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Adicionar
             </button>
@@ -147,7 +152,7 @@ export const EventCoAdminsManager: React.FC<EventCoAdminsManagerProps> = ({
                       className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg transition-colors"
                       title="Remover administrador"
                     >
-                      <X size={14} />
+                      <Trash2 size={15} />
                     </button>
                   )
                 )}

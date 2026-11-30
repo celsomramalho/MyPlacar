@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef } from 'react';
+import React, { useState, useRef, useEffect, useImperativeHandle, forwardRef, useId } from 'react';
 import { Mic, Camera, X, Loader2, Image as ImageIcon, AlertCircle } from 'lucide-react';
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -7,6 +7,7 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   enableVoice?: boolean;
   enableCamera?: boolean;
   onVoiceComplexResult?: (p1: string, p2: string) => void;
+  onQrCodeResult?: (nickname: string, pin: string) => void;
   partnerTerms?: string[];
 }
 
@@ -26,7 +27,7 @@ const loadHtml5Qrcode = (): Promise<any> => {
   });
 };
 
-export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVoice, enableCamera, className = '', onChange, value, onVoiceComplexResult, partnerTerms = ['mais', 'com'], ...props }, ref) => {
+export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVoice, enableCamera, className = '', onChange, value, onVoiceComplexResult, onQrCodeResult, partnerTerms = ['mais', 'com'], ...props }, ref) => {
   const [isListening, setIsListening] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [isCameraLoading, setIsCameraLoading] = useState(false);
@@ -34,6 +35,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
   const [scanError, setScanError] = useState<string | null>(null);
   const scannerRef = useRef<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scannerElementId = `qr-reader-${useId().replace(/:/g, '')}`;
   const scannerStartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scannerSessionRef = useRef(0);
 
@@ -92,8 +94,12 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
     }
 
     if (extractedPin || extractedNick) {
-      if (onVoiceComplexResult) onVoiceComplexResult(extractedNick, extractedPin);
-      if (onChange) onChange({ target: { value: extractedNick || extractedPin } } as any);
+      if (onQrCodeResult) {
+        onQrCodeResult(extractedNick, extractedPin);
+      } else {
+        if (onVoiceComplexResult) onVoiceComplexResult(extractedNick, extractedPin);
+        if (onChange) onChange({ target: { value: extractedNick || extractedPin } } as any);
+      }
       stopScanner();
     } else {
       setScanError("O qr code encontrado não é válido para o MyPlacar");
@@ -114,7 +120,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
 
     const scanImage = async (imageSource: File | HTMLCanvasElement) => {
       const Html5QrcodeLib = await loadHtml5Qrcode();
-      const processor = new Html5QrcodeLib("qr-reader", { verbose: false });
+      const processor = new Html5QrcodeLib(scannerElementId, { verbose: false });
       return await processor.scanFile(imageSource, true);
     };
 
@@ -169,7 +175,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
     if (scannerStartTimeoutRef.current) clearTimeout(scannerStartTimeoutRef.current);
     scannerStartTimeoutRef.current = setTimeout(async () => {
       scannerStartTimeoutRef.current = null;
-      const element = document.getElementById("qr-reader");
+      const element = document.getElementById(scannerElementId);
       if (!element || session !== scannerSessionRef.current) {
         setIsCameraLoading(false);
         return;
@@ -182,7 +188,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
       try {
         const Html5QrcodeLib = await loadHtml5Qrcode();
         if (session !== scannerSessionRef.current) return;
-        const html5QrCode = new Html5QrcodeLib("qr-reader", { verbose: false });
+        const html5QrCode = new Html5QrcodeLib(scannerElementId, { verbose: false });
         scannerRef.current = html5QrCode;
 
         const config = { 
@@ -278,7 +284,7 @@ export const Input = forwardRef<any, InputProps>(({ label, rightAction, enableVo
           </div>
           
           <div className="relative w-full max-w-sm aspect-square bg-gray-900 rounded-[2.5rem] overflow-hidden shadow-2xl border border-white/10">
-            <div id="qr-reader" className="w-full h-full"></div>
+            <div id={scannerElementId} className="w-full h-full"></div>
             <div className="absolute inset-0 pointer-events-none z-10">
               {isCameraLoading ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-950 text-white/50 gap-4">

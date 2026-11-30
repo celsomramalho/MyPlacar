@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Gavel, Plus, Loader2, X } from 'lucide-react';
+import { Gavel, Plus, Loader2, Trash2 } from 'lucide-react';
 import { getDb, findUserByPin } from '@infra/firebase';
+import { Input } from '@shared/components/Input';
 
 export interface EventJudgesManagerProps {
   judgePins: string[];
@@ -77,21 +78,25 @@ export const EventJudgesManager: React.FC<EventJudgesManagerProps> = ({
         </p>
       ) : (
         <div className="space-y-2">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              maxLength={5}
-              value={judgePin}
-              disabled={isReadOnlyRegistration}
-              onChange={(e) => setJudgePin(e.target.value.toUpperCase())}
-              placeholder="PIN do usuário"
-              className="w-1/3 max-w-[33.333%] min-w-0 flex-none h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-mono font-black text-xs uppercase placeholder:normal-case outline-none"
-            />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <Input
+                type="text"
+                maxLength={5}
+                value={judgePin}
+                disabled={isReadOnlyRegistration}
+                onChange={(e) => setJudgePin(e.target.value.toUpperCase())}
+                placeholder="PIN do usuário"
+                enableCamera={!isReadOnlyRegistration}
+                onQrCodeResult={(_, pin) => setJudgePin(pin)}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 pr-10 font-mono text-xs font-black uppercase outline-none placeholder:normal-case disabled:opacity-60"
+              />
+            </div>
             <button
               type="button"
               onClick={handleAdd}
               disabled={judgePin.trim().length !== 5 || isSearchingJudgePin || judgeLookupName === 'Usuário não localizado'}
-              className="px-4 h-11 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-black text-xs rounded-xl flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+              className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-amber-500 px-4 text-xs font-black text-white transition-all hover:bg-amber-600 active:scale-95 disabled:opacity-50"
             >
               {isSearchingJudgePin ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Adicionar
             </button>
@@ -147,7 +152,7 @@ export const EventJudgesManager: React.FC<EventJudgesManagerProps> = ({
                       className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg transition-colors cursor-pointer"
                       title="Remover juiz"
                     >
-                      <X size={14} />
+                      <Trash2 size={15} />
                     </button>
                   )
                 )}
