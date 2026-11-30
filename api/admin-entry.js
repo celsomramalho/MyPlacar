@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import process from "node:process";
 import admin from "firebase-admin";
 
@@ -51,6 +52,107 @@ async function checkAdminAuthorization(db, adminEmail, eventPin) {
   return false;
 }
 
+const normalizeEmail = (value) => String(value || "").trim().toLowerCase();
+const sponsorUserKey = (value) => crypto
+  .createHmac("sha256", process.env.SPONSOR_ANALYTICS_HASH_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT || "myplacar-sponsor-analytics")
+  .update(String(value || "").trim().toLowerCase())
+  .digest("hex");
+
+async function handleSponsorAnalyticsAction(req, res, db, { action, eventPin, adminEmail, sponsorId }) {
+  const authorization = String(req.headers.authorization || "");
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return res.status(401).json({ error: "Autenticação necessária" });
+
+  let user;
+  try {
+    user = await admin.auth().verifyIdToken(token);
+  } catch {
+    return res.status(401).json({ error: "Autenticação inválida" });
+  }
+  const email = normalizeEmail(user.email);
+  const eventRef = db.collection("events").doc(eventPin);
+
+  if (action === "track-sponsor-click") {
+    if (!sponsorId) return res.status(400).json({ error: "Patrocinador inválido" });
+    const eventSnap = await eventRef.get();
+    if (!eventSnap.exists) return res.status(404).json({ error: "Evento não encontrado" });
+    const eventData = eventSnap.data() || {};
+    const sponsor = (eventData.sponsors || []).find((item) => item.id === sponsorId);
+    if (!sponsor || !sponsor.instagram) return res.status(404).json({ error: "Patrocinador não encontrado" });
+
+    let matchingEntry = null;
+    if (email) {
+      const entrySnap = await eventRef.collection("entries").where("email", "==", email).limit(1).get();
+      matchingEntry = entrySnap.docs[0]?.data() || (eventData.entries || []).find((entry) => normalizeEmail(entry.email) === email) || null;
+    }
+    const isRegistered = Boolean(matchingEntry && matchingEntry.disabled !== true && matchingEntry.paymentStatus !== "Cancelado");
+    await eventRef.collection("sponsor_clicks").add({
+      sponsorId,
+      userKey: sponsorUserKey(email || user.uid),
+      registeredAtClick: isRegistered,
+      clickedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return res.status(200).json({ success: true });
+  }
+
+  if (normalizeEmail(user.email) !== normalizeEmail(adminEmail) || !(await checkAdminAuthorization(db, email, eventPin))) {
+    return res.status(403).json({ error: "Acesso negado: usuário não administra este evento" });
+  }
+
+  const [eventSnap, clicksSnap, entriesSnap] = await Promise.all([
+    eventRef.get(),
+    eventRef.collection("sponsor_clicks").get(),
+    eventRef.collection("entries").get(),
+  ]);
+  if (!eventSnap.exists) return res.status(404).json({ error: "Evento não encontrado" });
+
+  const sponsors = eventSnap.data()?.sponsors || [];
+  const activeRegistrations = new Map();
+  const entries = [...entriesSnap.docs.map((doc) => doc.data()), ...(eventSnap.data()?.entries || [])];
+  entries.forEach((entry) => {
+    const normalizedEmail = normalizeEmail(entry.email);
+    if (!normalizedEmail || entry.disabled === true || entry.paymentStatus === "Cancelado") return;
+    const key = sponsorUserKey(normalizedEmail);
+    const joinedAt = entry.joinedAt && typeof entry.joinedAt.toMillis === "function"
+      ? entry.joinedAt.toMillis()
+      : Number(entry.joinedAt) || 0;
+    if (joinedAt > 0) activeRegistrations.set(key, Math.min(activeRegistrations.get(key) || joinedAt, joinedAt));
+  });
+
+  const stats = new Map(sponsors.map((sponsor) => [sponsor.id, {
+    sponsorId: sponsor.id,
+    sponsorName: sponsor.name,
+    clicks: 0,
+    uniqueClickers: new Set(),
+    clicksFromRegistered: 0,
+    clickersRegisteredAfter: new Set(),
+  }]));
+  clicksSnap.docs.forEach((doc) => {
+    const click = doc.data();
+    const item = stats.get(click.sponsorId);
+    if (!item) return;
+    item.clicks += 1;
+    if (click.userKey) item.uniqueClickers.add(click.userKey);
+    if (click.registeredAtClick === true) item.clicksFromRegistered += 1;
+    const registrationTime = activeRegistrations.get(click.userKey);
+    const clickTime = click.clickedAt && typeof click.clickedAt.toMillis === "function"
+      ? click.clickedAt.toMillis()
+      : Number(click.clickedAt) || 0;
+    if (Number.isFinite(registrationTime) && registrationTime > clickTime) item.clickersRegisteredAfter.add(click.userKey);
+  });
+
+  return res.status(200).json({
+    sponsors: [...stats.values()].map((item) => ({
+      sponsorId: item.sponsorId,
+      sponsorName: item.sponsorName,
+      clicks: item.clicks,
+      uniqueClickers: item.uniqueClickers.size,
+      clicksFromRegistered: item.clicksFromRegistered,
+      registeredAfterClick: item.clickersRegisteredAfter.size,
+    })),
+  });
+}
+
 /**
  * POST /api/admin-entry
  *
@@ -62,7 +164,7 @@ async function checkAdminAuthorization(db, adminEmail, eventPin) {
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Método não permitido" });
   if (!admin.apps.length) return res.status(500).json({ error: "Firebase Admin não inicializado" });
@@ -70,12 +172,21 @@ export default async function handler(req, res) {
   const body = req.body || {};
   const { action, eventPin, adminEmail } = body;
 
-  if (!eventPin || !adminEmail) {
+  const sponsorAnalyticsAction = action === "track-sponsor-click" || action === "sponsor-analytics";
+  if (!eventPin || (!adminEmail && !sponsorAnalyticsAction)) {
     return res.status(400).json({ error: "eventPin e adminEmail são obrigatórios" });
   }
 
   try {
     const db = admin.firestore();
+    if (sponsorAnalyticsAction) {
+      return await handleSponsorAnalyticsAction(req, res, db, {
+        action,
+        eventPin,
+        adminEmail,
+        sponsorId: String(body.sponsorId || "").trim(),
+      });
+    }
     let isAuthorized = await checkAdminAuthorization(db, adminEmail, eventPin);
     let isHelperCheckIn = false;
     let isJudgeCheckIn = false;

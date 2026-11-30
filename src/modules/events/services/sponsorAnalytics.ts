@@ -13,7 +13,7 @@ const postSponsorAnalytics = async <T>(body: Record<string, unknown>): Promise<T
   const user = getAuthInstance()?.currentUser;
   if (!user) throw new Error('Faça login para continuar.');
   const token = await user.getIdToken();
-  const response = await fetch('/api/sponsor-analytics', {
+  const response = await fetch('/api/admin-entry', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -28,7 +28,7 @@ const postSponsorAnalytics = async <T>(body: Record<string, unknown>): Promise<T
 
 export const trackSponsorInstagramClick = async (eventPin: string, sponsorId: string): Promise<void> => {
   try {
-    await postSponsorAnalytics({ action: 'track-click', eventPin, sponsorId });
+  await postSponsorAnalytics({ action: 'track-sponsor-click', eventPin, sponsorId });
   } catch (error) {
     console.warn('Não foi possível registrar o clique no Instagram do patrocinador:', error);
   }
@@ -36,7 +36,7 @@ export const trackSponsorInstagramClick = async (eventPin: string, sponsorId: st
 
 export const fetchSponsorAnalytics = async (eventPin: string, adminEmail: string): Promise<SponsorAnalyticsRow[]> => {
   const result = await postSponsorAnalytics<{ sponsors: SponsorAnalyticsRow[] }>({
-    action: 'report',
+    action: 'sponsor-analytics',
     eventPin,
     adminEmail,
   });
