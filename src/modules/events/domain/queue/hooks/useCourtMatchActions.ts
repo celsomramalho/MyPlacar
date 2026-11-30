@@ -50,6 +50,7 @@ export interface UseCourtMatchActionsResult {
   assignMatchToCourt: (matchId: string, courtName: string) => Promise<void>;
   advanceCourtMatchStage: (matchId: string, stage: 'serve_draw' | 'match') => Promise<void>;
   startCourtWarmup: (matchId: string) => Promise<void>;
+  decreaseCourtWarmup: (matchId: string, currentMinutes: number) => Promise<void>;
   /** Libera a quadra: volta a partida para 'waiting' sem finalizar */
   freeCourtMatch: (matchId: string) => Promise<void>;
   /** Finaliza a partida na quadra, calculando vencedor e durationMinutes */
@@ -253,12 +254,14 @@ export function useCourtMatchActions({
           : {
               ...m,
               status: 'live' as const,
+              queueTimingTracked: true,
               court: courtName,
               frozen: false,
               startedAt: m.startedAt || nowIso,
               courtStartedAt: nowIso,
               courtDurationMinutes: undefined,
               warmupStartedAt: undefined,
+              warmupMinutesOverride: undefined,
               courtStage: 'warmup' as const,
               // Preserve the current serve rotation when resuming a scored match.
               ...(() => {
@@ -311,6 +314,16 @@ export function useCourtMatchActions({
       ...m,
       warmupStartedAt: nowIso,
     });
+    await persistEventChanges(nextMatches, undefined, matchId);
+  }, [event, isReadOnly, persistEventChanges]);
+
+  const decreaseCourtWarmup = useCallback(async (matchId: string, currentMinutes: number) => {
+    if (isReadOnly || currentMinutes <= 1) return;
+    const nextMinutes = Math.max(1, Math.floor(currentMinutes) - 1);
+    const nextMatches = (event.matches || []).map((m) => m.id === matchId
+      ? { ...m, warmupMinutesOverride: Math.min(m.warmupMinutesOverride ?? currentMinutes, nextMinutes) }
+      : m
+    );
     await persistEventChanges(nextMatches, undefined, matchId);
   }, [event, isReadOnly, persistEventChanges]);
 
@@ -378,6 +391,7 @@ export function useCourtMatchActions({
         return {
           ...m,
           status: 'finished' as const,
+          queueTimingTracked: true,
           winnerPairId: winnerPairId || m.pair1Id,
           loserPairId: loserPairId || m.pair2Id,
           court: m.court,
@@ -655,6 +669,7 @@ export function useCourtMatchActions({
     assignMatchToCourt,
     advanceCourtMatchStage,
     startCourtWarmup,
+    decreaseCourtWarmup,
     freeCourtMatch,
     finishCourtMatch,
     resetCourtMatch,

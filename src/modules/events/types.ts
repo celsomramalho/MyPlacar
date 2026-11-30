@@ -92,6 +92,8 @@ export interface TournamentMatch {
   status: 'waiting' | 'live' | 'finished';
   /** Partida finalizada aberta temporariamente para correção do placar, sem entrar ao vivo. */
   scoreCorrectionOpen?: boolean;
+  /** Indica que o tempo desta partida foi acompanhado pelo fluxo Gerenciar fila. */
+  queueTimingTracked?: boolean;
   result?: string;
   scores?: MatchSetScore[];
   /** 0/2 = team 1 serves, 1/3 = team 2 serves; 2/3 indicate partner order. */
@@ -121,6 +123,8 @@ export interface TournamentMatch {
   /** Etapa operacional da partida na quadra. Partidas antigas sem este campo são tratadas como partida em andamento. */
   courtStage?: 'warmup' | 'serve_draw' | 'match';
   warmupStartedAt?: string;
+  /** Tempo de aquecimento escolhido para esta partida, em minutos; nunca supera o padrão do esporte. */
+  warmupMinutesOverride?: number;
   finishedAt?: string;
   durationMinutes?: number;
   matchDate?: string; // Data da partida no formato YYYY-MM-DD

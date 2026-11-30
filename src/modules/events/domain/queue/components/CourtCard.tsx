@@ -12,7 +12,8 @@ import {
   Calendar,
   Check,
   RotateCcw,
-  Trash2,
+  Minus,
+  CircleStop,
   Hourglass,
   ArrowRightLeft,
   CircleDot,
@@ -170,6 +171,7 @@ export interface CourtCardProps {
   onResetCourtMatch?: (matchId: string) => void | Promise<void>;
   onAdvanceCourtMatchStage: (matchId: string, stage: 'serve_draw' | 'match') => void | Promise<void>;
   onStartCourtWarmup: (matchId: string) => void | Promise<void>;
+  onDecreaseCourtWarmup: (matchId: string, currentMinutes: number) => void | Promise<void>;
 }
 
 export const CourtCard: React.FC<CourtCardProps> = ({
@@ -204,6 +206,7 @@ export const CourtCard: React.FC<CourtCardProps> = ({
   onResetCourtMatch,
   onAdvanceCourtMatchStage,
   onStartCourtWarmup,
+  onDecreaseCourtWarmup,
 }) => {
   const isFree = court.status === 'free';
   const isBusy = court.status === 'busy';
@@ -700,22 +703,31 @@ export const CourtCard: React.FC<CourtCardProps> = ({
           {courtStage === 'warmup' && activeMatch && (
             <div className="space-y-2 py-2">
               <h5 className="px-1 text-sm font-black text-slate-800">1. Etapa: aquecimento</h5>
+              {(() => {
+                const configuredMinutes = resolveCourtMinutes(sportRules).warmupMinutes;
+                const warmupMinutes = Math.min(configuredMinutes, activeMatch.warmupMinutesOverride ?? configuredMinutes);
+                return (
+              <>
               <div className={`rounded-2xl p-3 text-sm font-black ${t1Style.bar} ${t1Style.text}`}>
                 <span className={`inline-flex items-center gap-1 ${servingTeam === 'p1' ? 'rounded px-1 bg-[#bef264] text-[#1a1a1a]' : ''}`}>{team1FirstName}{servingTeam === 'p1' && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0"><CircleDot size={12} /></span>}</span>{team1SecondName && <><span className="my-1 block h-px w-full bg-white/80" />{team1SecondName}</>}
               </div>
               <div className="flex items-center justify-center gap-1.5">
                 <div className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2 py-1.5 text-sky-800">
                   <Hourglass size={15} />
-                  <WarmupCountdown startedAt={activeMatch.warmupStartedAt} minutes={resolveCourtMinutes(sportRules).warmupMinutes} />
+                  <WarmupCountdown startedAt={activeMatch.warmupStartedAt} minutes={warmupMinutes} />
                 </div>
+                {warmupMinutes > 1 && <button type="button" disabled={isReadOnly} onClick={() => void onDecreaseCourtWarmup(activeMatch.id, warmupMinutes)} className="h-8 rounded-lg border border-sky-200 bg-white px-2 text-sky-800 flex items-center gap-1 disabled:opacity-40" title="Reduzir aquecimento em 1 minuto"><Minus size={14} /><span className="text-[10px] font-black">1 min</span></button>}
                 {!activeMatch.warmupStartedAt && <button type="button" disabled={isReadOnly} onClick={() => void onStartCourtWarmup(activeMatch.id)} className="w-8 h-8 rounded-lg bg-lime-400 text-emerald-800 flex items-center justify-center disabled:opacity-40" title="Iniciar aquecimento"><Play size={15} fill="currentColor" /></button>}
                 <button type="button" disabled={isReadOnly} onClick={() => void onAdvanceCourtMatchStage(activeMatch.id, 'serve_draw')} className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center disabled:opacity-40" title="Encerrar aquecimento">
-                  <Trash2 size={14} />
+                  <CircleStop size={15} />
                 </button>
               </div>
               <div className={`rounded-2xl p-3 text-sm font-black ${t2Style.bar} ${t2Style.text}`}>
                 <span className={`inline-flex items-center gap-1 ${servingTeam === 'p2' ? 'rounded px-1 bg-[#bef264] text-[#1a1a1a]' : ''}`}>{team2FirstName}{servingTeam === 'p2' && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0"><CircleDot size={12} /></span>}</span>{team2SecondName && <><span className="my-1 block h-px w-full bg-white/80" />{team2SecondName}</>}
               </div>
+              </>
+                );
+              })()}
             </div>
           )}
 

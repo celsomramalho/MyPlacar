@@ -148,6 +148,12 @@ export function calculateAverageMatchDuration(
     : undefined;
   const finishedWithDuration = matches.filter((m) => {
     if (m.status !== 'finished') return false;
+    // Só medições iniciadas no fluxo de quadra entram na duração média da fila.
+    // Campos de quadra também reconhecem partidas antigas anteriores ao marcador explícito.
+    const hasQueueTiming = m.queueTimingTracked === true || Boolean(
+      m.court || m.courtStartedAt || m.warmupStartedAt || m.scoreStartedAt
+    );
+    if (!hasQueueTiming) return false;
     if (resetAtMs !== undefined) {
       const finishedAtMs = m.finishedAt ? new Date(m.finishedAt).getTime() : NaN;
       if (!Number.isFinite(finishedAtMs) || finishedAtMs < resetAtMs) return false;

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Plus, Trash2, CheckCircle2, ChevronDown, ChevronUp, Upload, Image as ImageIcon } from 'lucide-react';
+import { Plus, Trash2, CheckCircle2, ChevronDown, ChevronUp, Upload, Image as ImageIcon, Instagram } from 'lucide-react';
 import type { TournamentEvent, EventSponsor } from '@modules/events/types';
 import { useUI } from '@modules/ui';
 
@@ -74,6 +74,13 @@ const EventSponsorForm: React.FC<SponsorFormProps> = ({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const instagramUrl = (() => {
+    const value = instagram.trim();
+    if (!value) return '';
+    if (/^https?:\/\//i.test(value)) return value;
+    return `https://www.instagram.com/${value.replace(/^@/, '')}/`;
+  })();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -159,7 +166,21 @@ const EventSponsorForm: React.FC<SponsorFormProps> = ({
 
           {/* Instagram */}
           <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 ml-1">Instagram</label>
+            <div className="flex items-center gap-1 ml-1">
+              {instagramUrl && (
+                <a
+                  href={instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Abrir Instagram do patrocinador"
+                  title="Abrir Instagram do patrocinador"
+                  className="inline-flex text-pink-600 hover:text-pink-700"
+                >
+                  <Instagram size={13} />
+                </a>
+              )}
+              <label className="text-[10px] font-black text-slate-400">Instagram</label>
+            </div>
             <input
               type="text"
               disabled={readOnly}
@@ -372,13 +393,13 @@ export const EventSponsorsManager: React.FC<Props> = ({
             <p className="text-xs text-slate-300">Clique em "Novo patrocinador" para cadastrar um patrocinador.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="overflow-hidden">
+            <table className="w-full table-fixed text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-100 text-[10px] tracking-wider font-black text-slate-400">
                   <th className="py-3 px-3 w-16 text-center">Logo</th>
                   <th className="py-3 px-3">Patrocinador</th>
-                  <th className="py-3 px-3 text-right">Ações</th>
+                  <th className="py-3 px-2 w-14 text-center">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs font-bold">
@@ -400,15 +421,15 @@ export const EventSponsorsManager: React.FC<Props> = ({
                         </td>
 
                         {/* Patrocinador Name Column */}
-                        <td className="py-3.5 px-3">
-                          <p className="font-black text-slate-800 text-sm">{sponsor.name}</p>
+                        <td className="py-3.5 px-3 min-w-0">
+                          <p className="font-black text-slate-800 text-sm break-words">{sponsor.name}</p>
                           {sponsor.instagram && (
-                            <p className="text-[10px] text-pink-600 font-bold">{sponsor.instagram}</p>
+                            <p className="text-[10px] text-pink-600 font-bold break-all">{sponsor.instagram}</p>
                           )}
                         </td>
 
                         {/* Actions Column with Accordion Chevron Button */}
-                        <td className="py-3.5 px-3 text-right">
+                        <td className="py-3.5 px-2 text-center">
                           <button
                             type="button"
                             onClick={() => {

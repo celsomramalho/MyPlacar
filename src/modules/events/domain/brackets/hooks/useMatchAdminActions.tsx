@@ -669,8 +669,11 @@ export function useMatchAdminActions({
       const p2Obj =
         m.pair2 || (m.pair2Id ? pairs.find((p) => p.id === m.pair2Id) : undefined);
 
+      const hasQueueTiming = m.queueTimingTracked === true || Boolean(
+        m.court || m.courtStartedAt || m.warmupStartedAt || m.scoreStartedAt
+      );
       let durationMinutes: number | undefined = undefined;
-      if (m.startedAt) {
+      if (hasQueueTiming && !m.scoreCorrectionOpen && m.startedAt) {
         const startMs = new Date(m.startedAt).getTime();
         const endMs = new Date(nowIso).getTime();
         if (!isNaN(startMs) && !isNaN(endMs) && endMs >= startMs) {
@@ -686,8 +689,16 @@ export function useMatchAdminActions({
         loserPairId: loserPairId || m.pair2Id,
         pair1: p1Obj ? minifyPairForStorage(p1Obj) : m.pair1,
         pair2: p2Obj ? minifyPairForStorage(p2Obj) : m.pair2,
-        finishedAt: nowIso,
-        durationMinutes: durationMinutes ?? m.durationMinutes,
+        finishedAt: m.scoreCorrectionOpen
+          ? m.finishedAt
+          : hasQueueTiming
+            ? nowIso
+            : undefined,
+        durationMinutes: m.scoreCorrectionOpen
+          ? m.durationMinutes
+          : hasQueueTiming
+            ? durationMinutes ?? m.durationMinutes
+            : undefined,
       };
     });
 

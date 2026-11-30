@@ -271,6 +271,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
                 onServeSettingsChange={actions.handleServeSettingsChange}
                 onAdvanceCourtMatchStage={actions.advanceCourtMatchStage}
                 onStartCourtWarmup={actions.startCourtWarmup}
+                onDecreaseCourtWarmup={actions.decreaseCourtWarmup}
                 onScoreBlur={(matchId) => actions.handleScoreBlur(matchId)}
                 onMatchDateChange={actions.handleMatchDateChange}
                 onFinishCourtMatch={actions.finishCourtMatch}
