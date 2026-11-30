@@ -52,6 +52,39 @@ export const EventHelpersManager: React.FC<Props> = ({ helperPins, coAdminPins, 
   const normalizedCoAdmins = coAdminPins.map((item) => item.toUpperCase().trim());
   const canAdd = canManage && pin.trim().length === 5 && Boolean(name) && name !== 'Usuário não localizado' && !normalizedHelpers.includes(pin.trim().toUpperCase()) && !normalizedCoAdmins.includes(pin.trim().toUpperCase());
 
+  const handleQrCodeResult = async (_nickname: string, scannedPin: string) => {
+    if (!canManage) return;
+    const normalizedPin = scannedPin.toUpperCase().trim();
+    if (normalizedPin.length !== 5) {
+      window.alert('Não foi possível identificar um PIN válido neste QR code.');
+      return;
+    }
+    if (normalizedHelpers.includes(normalizedPin)) {
+      window.alert('Este usuário já está cadastrado como auxiliar.');
+      return;
+    }
+    if (normalizedCoAdmins.includes(normalizedPin)) {
+      window.alert('Este usuário já está cadastrado como co-administrador.');
+      return;
+    }
+
+    setSearching(true);
+    try {
+      const db = getDb();
+      const user = db ? await findUserByPin(db, normalizedPin) : null;
+      if (!user) {
+        window.alert('Usuário não localizado para este PIN.');
+        return;
+      }
+      onAdd(normalizedPin);
+      window.alert(`${user.nickname || 'Usuário'} adicionado como auxiliar. Toque em “Salvar evento” para gravar a alteração.`);
+    } catch {
+      window.alert('Não foi possível validar o PIN. Tente novamente.');
+    } finally {
+      setSearching(false);
+    }
+  };
+
   return <section className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 space-y-3">
     <div className="flex items-center gap-2"><ShieldCheck size={17} className="text-sky-700" /><div><p className="text-xs font-black text-slate-900">Auxiliares do evento</p><p className="text-[10px] font-bold text-slate-500">Acesso restrito às tarefas operacionais do evento.</p></div></div>
     {canManage && <div className="space-y-1.5">
@@ -62,7 +95,7 @@ export const EventHelpersManager: React.FC<Props> = ({ helperPins, coAdminPins, 
             value={pin}
             maxLength={5}
             onChange={(e) => setPin(e.target.value.toUpperCase())}
-            onQrCodeResult={(_, scannedPin) => setPin(scannedPin)}
+            onQrCodeResult={handleQrCodeResult}
             enableCamera
             placeholder="PIN do usuário"
             className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 pr-10 font-mono text-xs font-black uppercase placeholder:normal-case outline-none"

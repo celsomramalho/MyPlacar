@@ -62,6 +62,35 @@ export const EventCoAdminsManager: React.FC<EventCoAdminsManagerProps> = ({
     setCoAdminLookupName('');
   };
 
+  const handleQrCodeResult = async (_nickname: string, scannedPin: string) => {
+    if (!canManageEventAdmins || isReadOnlyRegistration) return;
+    const pin = scannedPin.toUpperCase().trim();
+    if (pin.length !== 5) {
+      window.alert('Não foi possível identificar um PIN válido neste QR code.');
+      return;
+    }
+    if (coAdminPins.some((item) => item.toUpperCase().trim() === pin)) {
+      window.alert('Este usuário já está cadastrado como co-administrador.');
+      return;
+    }
+
+    setIsSearchingCoAdminPin(true);
+    try {
+      const db = getDb();
+      const user = db ? await findUserByPin(db, pin) : null;
+      if (!user) {
+        window.alert('Usuário não localizado para este PIN.');
+        return;
+      }
+      onAddCoAdmin(pin);
+      window.alert(`${user.nickname || 'Usuário'} adicionado como co-administrador. Toque em “Salvar evento” para gravar a alteração.`);
+    } catch {
+      window.alert('Não foi possível validar o PIN. Tente novamente.');
+    } finally {
+      setIsSearchingCoAdminPin(false);
+    }
+  };
+
   return (
     <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex items-center gap-2">
@@ -88,7 +117,7 @@ export const EventCoAdminsManager: React.FC<EventCoAdminsManagerProps> = ({
                 onChange={(e) => setCoAdminPin(e.target.value.toUpperCase())}
                 placeholder="PIN do usuário"
                 enableCamera={!isReadOnlyRegistration}
-                onQrCodeResult={(_, pin) => setCoAdminPin(pin)}
+                onQrCodeResult={handleQrCodeResult}
                 className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 pr-10 font-mono text-xs font-black uppercase outline-none placeholder:normal-case disabled:opacity-60"
               />
             </div>
