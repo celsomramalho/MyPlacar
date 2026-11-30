@@ -27,6 +27,7 @@ import {
   Check,
   Search,
   Instagram,
+  Handshake,
 } from 'lucide-react';
 import {
   useScreenOnboarding,
@@ -81,6 +82,7 @@ import {
 import { useEventPermissions } from '../domain/access/useEventPermissions';
 import { useEventRealtime } from '../domain/realtime/useEventRealtime';
 import { resolveMatchRules } from '../domain/rules/eventMatchRules';
+import { trackSponsorInstagramClick } from '../services/sponsorAnalytics';
 import { calculateSuper8PlayerStandings } from '../services/matchProgression';
 import {
   buildPairsById,
@@ -2419,9 +2421,13 @@ export const EventDetailScreen: React.FC<Props> = ({
           {/* Apoiadores do evento */}
           {!!event.sponsors?.length && (
             <section className="rounded-2xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
-              <h3 className="mb-2 text-[10px] font-black tracking-wider text-slate-400">
-                Apoiadores do evento
-              </h3>
+              <div className="mb-2 flex items-center gap-2">
+                <Handshake size={16} className="shrink-0 text-indigo-500" />
+                <h3 className="text-sm font-black text-slate-800">Apoiadores do evento</h3>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-400">
+                  {event.sponsors.length} {event.sponsors.length === 1 ? 'patrocinador' : 'patrocinadores'}
+                </span>
+              </div>
               <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 {event.sponsors.map((sponsor) => {
                   const instagramValue = sponsor.instagram?.trim() || '';
@@ -2448,6 +2454,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                       href={instagramUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => void trackSponsorInstagramClick(event.pin, sponsor.id)}
                       aria-label={`Abrir Instagram de ${sponsor.name}`}
                       className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 transition-colors hover:bg-pink-50"
                     >

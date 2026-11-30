@@ -784,6 +784,8 @@ export const EventDashboardView: React.FC<Props> = ({
           event={event}
           onUpdateSponsors={handleUpdateSponsors}
           onUpdateEvent={safeUpdateEvent}
+          adminEmail={adminEmail}
+          canViewAnalytics={!isHelper}
           isReadOnly={isReadOnly || isHelper}
         />
       )}

@@ -1,13 +1,16 @@
-import React, { useState, useRef } from 'react';
-import { Plus, Trash2, CheckCircle2, ChevronDown, ChevronUp, Upload, Image as ImageIcon, Instagram } from 'lucide-react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { Plus, Trash2, CheckCircle2, ChevronDown, ChevronUp, Upload, Image as ImageIcon, Instagram, BarChart3, RefreshCw } from 'lucide-react';
 import type { TournamentEvent, EventSponsor } from '@modules/events/types';
 import { useUI } from '@modules/ui';
+import { fetchSponsorAnalytics } from '@modules/events/services/sponsorAnalytics';
 
 interface Props {
   event: TournamentEvent;
   onUpdateSponsors: (sponsors: EventSponsor[]) => void;
   onUpdateEvent: (event: TournamentEvent) => void;
   isReadOnly?: boolean;
+  adminEmail?: string;
+  canViewAnalytics?: boolean;
 }
 
 // Utilitário para redimensionar/comprimir imagem para Data URL de tamanho otimizado
@@ -306,12 +309,39 @@ const EventSponsorForm: React.FC<SponsorFormProps> = ({
 export const EventSponsorsManager: React.FC<Props> = ({
   event,
   onUpdateSponsors,
+  adminEmail,
+  canViewAnalytics = true,
   isReadOnly = false,
 }) => {
   const { setModalConfig } = useUI();
   const sponsors = event.sponsors || [];
   const [isAdding, setIsAdding] = useState(false);
   const [expandedSponsorId, setExpandedSponsorId] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<Awaited<ReturnType<typeof fetchSponsorAnalytics>>>([]);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
+
+  const loadAnalytics = useCallback(async () => {
+    if (!adminEmail || !canViewAnalytics) return;
+    setAnalyticsLoading(true);
+    setAnalyticsError('');
+    try {
+      setAnalytics(await fetchSponsorAnalytics(event.pin, adminEmail));
+    } catch (error) {
+      setAnalyticsError(error instanceof Error ? error.message : 'Não foi possível carregar as métricas.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [adminEmail, canViewAnalytics, event.pin]);
+
+  useEffect(() => {
+    void loadAnalytics();
+  }, [loadAnalytics]);
+
+  const totalClicks = analytics.reduce((sum, item) => sum + item.clicks, 0);
+  const totalUniqueClickers = analytics.reduce((sum, item) => sum + item.uniqueClickers, 0);
+  const totalRegisteredClicks = analytics.reduce((sum, item) => sum + item.clicksFromRegistered, 0);
+  const totalConversions = analytics.reduce((sum, item) => sum + item.registeredAfterClick, 0);
 
   const handleStartAdd = () => {
     if (isReadOnly) return;
@@ -374,6 +404,64 @@ export const EventSponsorsManager: React.FC<Props> = ({
           </button>
         )}
       </div>
+
+      {canViewAnalytics && adminEmail && sponsors.length > 0 && (
+        <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <BarChart3 size={17} className="text-indigo-500" />
+              <h3 className="text-sm font-black text-slate-800">Desempenho dos patrocinadores</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAnalytics()}
+              disabled={analyticsLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[10px] font-black text-slate-600 hover:bg-slate-200 disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={analyticsLoading ? 'animate-spin' : ''} /> Atualizar
+            </button>
+          </div>
+
+          {analyticsError ? (
+            <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">{analyticsError}</p>
+          ) : analyticsLoading && analytics.length === 0 ? (
+            <p className="text-xs font-bold text-slate-400">Carregando métricas...</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {[
+                  { label: 'Cliques', value: totalClicks },
+                  { label: 'Pessoas únicas por patrocinador', value: totalUniqueClickers },
+                  { label: 'Cliques de inscritos', value: totalRegisteredClicks },
+                  { label: 'Inscrições após o clique', value: totalConversions },
+                ].map(({ label, value }) => (
+                  <div key={label} className="rounded-2xl bg-slate-50 px-3 py-2.5">
+                    <p className="text-[10px] font-bold leading-tight text-slate-400">{label}</p>
+                    <p className="mt-1 text-lg font-black text-slate-800">{value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="divide-y divide-slate-100 rounded-2xl border border-slate-100">
+                {analytics.map((item) => (
+                  <div key={item.sponsorId} className="flex flex-col gap-1.5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                    <p className="min-w-0 truncate text-xs font-black text-slate-700">{item.sponsorName}</p>
+                    <div className="flex flex-wrap justify-start gap-x-3 gap-y-1 text-[10px] font-bold text-slate-500 sm:justify-end">
+                      <span>{item.clicks} cliques</span>
+                      <span>{item.uniqueClickers} únicos</span>
+                      <span>{item.clicksFromRegistered} de inscritos</span>
+                      <span className="text-emerald-700">{item.registeredAfterClick} inscrições depois</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[10px] font-medium text-slate-400">
+                Cliques de usuários autenticados. As inscrições são associadas pela conta e consideram inscrições ativas.
+              </p>
+            </>
+          )}
+        </section>
+      )}
 
       {/* New Sponsor Form */}
       {isAdding && (
