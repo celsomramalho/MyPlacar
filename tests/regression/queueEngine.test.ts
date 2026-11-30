@@ -497,9 +497,9 @@ describe('Q-T10 – Limite de visibilidade (4 × quadras efetivas)', () => {
 describe('Q-T12 – Duração média calculada a partir de partidas reais', () => {
   it('calcula a média das partidas finalizadas com durationMinutes', () => {
     const matches: TournamentMatch[] = [
-      { ...makeMatch({ id: 'm1' }), status: 'finished', durationMinutes: 30 },
-      { ...makeMatch({ id: 'm2' }), status: 'finished', durationMinutes: 40 },
-      { ...makeMatch({ id: 'm3' }), status: 'finished', durationMinutes: 20 },
+      { ...makeMatch({ id: 'm1' }), status: 'finished', queueTimingTracked: true, durationMinutes: 30 },
+      { ...makeMatch({ id: 'm2' }), status: 'finished', queueTimingTracked: true, durationMinutes: 40 },
+      { ...makeMatch({ id: 'm3' }), status: 'finished', queueTimingTracked: true, durationMinutes: 20 },
     ];
 
     const result = calculateAverageMatchDuration(matches);
@@ -515,6 +515,7 @@ describe('Q-T12 – Duração média calculada a partir de partidas reais', () =
       {
         ...makeMatch({ id: 'm1' }),
         status: 'finished',
+        queueTimingTracked: true,
         startedAt: new Date(now - 35 * 60000).toISOString(),
         finishedAt: new Date(now).toISOString(),
       },
