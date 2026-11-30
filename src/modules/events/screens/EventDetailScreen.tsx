@@ -26,6 +26,7 @@ import {
   History,
   Check,
   Search,
+  Instagram,
 } from 'lucide-react';
 import {
   useScreenOnboarding,
@@ -2413,6 +2414,53 @@ export const EventDetailScreen: React.FC<Props> = ({
                 </div>
               );
             })()
+          )}
+
+          {/* Apoiadores do evento */}
+          {!!event.sponsors?.length && (
+            <section className="rounded-2xl border border-slate-100 bg-white px-4 py-3 shadow-sm">
+              <h3 className="mb-2 text-[10px] font-black tracking-wider text-slate-400">
+                Apoiadores do evento
+              </h3>
+              <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {event.sponsors.map((sponsor) => {
+                  const instagramValue = sponsor.instagram?.trim() || '';
+                  const instagramUrl = instagramValue
+                    ? (/^https?:\/\//i.test(instagramValue)
+                      ? instagramValue
+                      : `https://www.instagram.com/${instagramValue.replace(/^@/, '')}/`)
+                    : '';
+                  const content = (
+                    <>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-100 bg-slate-50 text-[10px] font-black text-slate-400">
+                        {sponsor.logoUrl
+                          ? <img src={sponsor.logoUrl} alt="" className="h-full w-full object-contain" />
+                          : sponsor.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="max-w-36 truncate text-[11px] font-bold text-slate-600">{sponsor.name}</span>
+                      {instagramUrl && <Instagram size={13} className="shrink-0 text-pink-500" />}
+                    </>
+                  );
+
+                  return instagramUrl ? (
+                    <a
+                      key={sponsor.id}
+                      href={instagramUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Abrir Instagram de ${sponsor.name}`}
+                      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 transition-colors hover:bg-pink-50"
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <div key={sponsor.id} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5">
+                      {content}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
           {/* Regulamento do Evento (fora do bloco de convite) */}
