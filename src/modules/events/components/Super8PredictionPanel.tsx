@@ -190,8 +190,8 @@ export const Super8PredictionPanel: React.FC<Props> = ({
             <h5 className="text-xs font-black">Classificação atual e chance de pódio</h5>
           </div>
           <div className="overflow-hidden rounded-2xl border border-slate-100">
-            <div className="grid grid-cols-[1.8rem_minmax(0,1fr)_2.8rem_3rem_3.8rem] items-center gap-1.5 bg-slate-50 px-3 py-2 text-[8px] font-black uppercase tracking-wide text-slate-400">
-              <span>Pos.</span><span>Atleta</span><span className="text-center">V / SG</span><span className="text-center normal-case">{skillColumnLabel}</span><span className="text-right">Pódio</span>
+            <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_2.8rem_3rem_3.8rem] items-center gap-1.5 bg-slate-50 px-2 py-2 text-[8px] font-black uppercase tracking-wide text-slate-400">
+              <span>#</span><span className="normal-case">Atleta</span><span className="text-center">V / SG</span><span className="text-center normal-case">{skillColumnLabel}</span><span className="text-right normal-case">Pódio</span>
             </div>
             {orderedStandings.map((standing) => {
               const chance = result.podiumChanceByEntry.get(getPredictorEntryKey(standing.entry)) ?? 0;
@@ -199,11 +199,11 @@ export const Super8PredictionPanel: React.FC<Props> = ({
               return (
                 <div
                   key={getPredictorEntryKey(standing.entry)}
-                  className="grid grid-cols-[1.8rem_minmax(0,1fr)_2.8rem_3rem_3.8rem] items-center gap-1.5 border-t border-slate-100 px-3 py-2.5"
+                  className="grid grid-cols-[1.25rem_minmax(0,1fr)_2.8rem_3rem_3.8rem] items-center gap-1.5 border-t border-slate-100 px-2 py-2.5"
                 >
                   <span className="text-[11px] font-black text-slate-500">{standing.rank ?? '—'}</span>
                   <span className="truncate text-xs font-extrabold text-slate-800">{athleteName(standing.entry)}</span>
-                  <span className="text-center text-[10px] font-bold text-slate-500">
+                  <span className={`text-center text-[10px] font-bold ${standing.gamesDiff > 0 ? 'text-emerald-600' : standing.gamesDiff < 0 ? 'text-rose-600' : 'text-slate-500'}`}>
                     {standing.wins} / {standing.gamesDiff > 0 ? `+${standing.gamesDiff}` : standing.gamesDiff}
                   </span>
                   <span className="text-center text-[10px] font-black text-slate-700">

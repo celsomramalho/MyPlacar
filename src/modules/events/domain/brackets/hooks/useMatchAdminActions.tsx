@@ -707,7 +707,7 @@ export function useMatchAdminActions({
       : updatePlayoffProgression(pairs, nextMatches);
     onUpdateEvent({ ...event, matches: progressedMatches, pairs });
     await persistPatch(
-      { matches: progressedMatches, pairs },
+      { matches: progressedMatches },
       'Erro ao finalizar partida no Firestore:'
     );
   };
