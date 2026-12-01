@@ -9,13 +9,10 @@ export interface UserProfile {
   gender?: 'M' | 'F';
   isProfileComplete: boolean;
   emailVerified?: boolean;
-  authMethod?: 'pin' | 'password';
   qrCodeData?: string;
   isAdmin?: boolean;
   planType?: PlanType;
   premiumUntil?: string;
-  passkeyCredentialId?: string;
-  passkeyPublicKey?: string;
   referredByPin?: string;
   mercadoPagoAccessToken?: string;
   mercadoPagoRefreshToken?: string;

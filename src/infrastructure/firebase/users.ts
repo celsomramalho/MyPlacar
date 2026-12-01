@@ -183,12 +183,9 @@ export const updateUserProfileFields = (
   db: Firestore,
   email: string,
   data: {
-    authMethod?: 'pin' | 'password';
     gender?: 'M' | 'F';
     phone?: string;
     nickname?: string;
-    passkeyCredentialId?: string;
-    passkeyPublicKey?: string;
   },
 ) => setDoc(doc(db, 'users', email.toLowerCase().trim()), data, { merge: true });
 

@@ -2454,7 +2454,9 @@ export const EventDetailScreen: React.FC<Props> = ({
                       href={instagramUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={() => void trackSponsorInstagramClick(event.pin, sponsor.id)}
+                      onClick={() => void trackSponsorInstagramClick(event.pin, sponsor.id, {
+                        email: userProfile.email,
+                      })}
                       aria-label={`Abrir Instagram de ${sponsor.name}`}
                       className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-2.5 transition-colors hover:bg-pink-50"
                     >

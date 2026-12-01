@@ -20,7 +20,6 @@ const EMPTY_PROFILE: UserProfile = {
   phone: '',
   pin: '',
   isProfileComplete: false,
-  authMethod: 'pin',
 };
 
 const INITIAL_FEED: LiveGameFeed = {

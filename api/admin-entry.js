@@ -53,6 +53,192 @@ async function checkAdminAuthorization(db, adminEmail, eventPin) {
 }
 
 const normalizeEmail = (value) => String(value || "").trim().toLowerCase();
+const accessActions = new Set([
+  "passkey-register-options", "passkey-register-verify",
+  "passkey-auth-options", "passkey-auth-verify",
+  "watch-login-create", "watch-login-approve", "watch-login-poll",
+]);
+
+function getWebAuthnContext(req) {
+  const suppliedOrigin = String(req.headers.origin || "");
+  const configuredOrigins = String(process.env.WEBAUTHN_ALLOWED_ORIGINS || "")
+    .split(",").map((value) => value.trim()).filter(Boolean);
+  const devOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(suppliedOrigin);
+  const allowedOrigins = configuredOrigins.length
+    ? configuredOrigins
+    : ["https://www.myplacar.app.br", "https://myplacar.app.br"];
+  if (process.env.NODE_ENV !== "production" && devOrigin) allowedOrigins.push(suppliedOrigin);
+  if (!allowedOrigins.includes(suppliedOrigin)) throw new Error("Origem não autorizada para autenticação biométrica");
+  const originUrl = new URL(suppliedOrigin);
+  const rpID = process.env.WEBAUTHN_RP_ID || (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1" ? originUrl.hostname : "myplacar.app.br");
+  if (originUrl.hostname !== rpID && !originUrl.hostname.endsWith(`.${rpID}`)) throw new Error("Domínio de autenticação inválido");
+  return { origin: suppliedOrigin, rpID };
+}
+
+async function getFirebaseIdentity(req) {
+  const token = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return null;
+  try {
+    const decoded = await admin.auth().verifyIdToken(token);
+    const email = normalizeEmail(decoded.email);
+    if (!email) return null;
+    const user = await admin.auth().getUser(decoded.uid);
+    if (user.disabled) return null;
+    return { uid: decoded.uid, email, name: user.displayName || email };
+  } catch { return null; }
+}
+
+const hashSecret = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
+const randomId = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
+const addMinutes = (minutes) => Date.now() + minutes * 60_000;
+
+async function handleFirebaseAccessAction(req, res, db, body) {
+  const { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } = await import("@simplewebauthn/server");
+  const { action } = body;
+  const challenges = db.collection("auth_challenges");
+  const credentials = db.collection("auth_passkeys");
+  const watchCodes = db.collection("watch_login_codes");
+
+  if (action === "passkey-register-options") {
+    const identity = await getFirebaseIdentity(req);
+    if (!identity) return res.status(401).json({ error: "Entre na sua conta para cadastrar a biometria." });
+    const profileSnap = await db.collection("users").doc(identity.email).get();
+    if (!profileSnap.exists) return res.status(404).json({ error: "Perfil MyPlacar não encontrado para esta conta." });
+    const { origin, rpID } = getWebAuthnContext(req);
+    const owned = await credentials.where("uid", "==", identity.uid).get();
+    const options = await generateRegistrationOptions({
+      rpName: "MyPlacar", rpID, userName: identity.email, userDisplayName: identity.name,
+      userID: Buffer.from(identity.uid), timeout: 60_000, attestationType: "none",
+      authenticatorSelection: { residentKey: "required", userVerification: "required", authenticatorAttachment: "platform" },
+      excludeCredentials: owned.docs.map((doc) => ({ id: doc.id, transports: doc.data().transports || [] })),
+    });
+    const challengeId = randomId();
+    await challenges.doc(challengeId).set({ purpose: "register", challenge: options.challenge, uid: identity.uid, email: identity.email, origin, rpID, expiresAt: addMinutes(5) });
+    return res.status(200).json({ options, challengeId });
+  }
+
+  if (action === "passkey-register-verify") {
+    const identity = await getFirebaseIdentity(req);
+    if (!identity) return res.status(401).json({ error: "Sua sessão Firebase expirou. Entre novamente." });
+    const challengeId = String(body.challengeId || "");
+    const challengeRef = challenges.doc(challengeId);
+    const challengeSnap = await challengeRef.get();
+    const challenge = challengeSnap.data();
+    if (!challengeSnap.exists || challenge?.purpose !== "register" || challenge.uid !== identity.uid || challenge.expiresAt < Date.now()) return res.status(400).json({ error: "Solicitação biométrica expirada. Tente novamente." });
+    const verified = await verifyRegistrationResponse({ response: body.response, expectedChallenge: challenge.challenge, expectedOrigin: challenge.origin, expectedRPID: challenge.rpID, requireUserVerification: true });
+    if (!verified.verified || !verified.registrationInfo) return res.status(400).json({ error: "Não foi possível validar a biometria neste dispositivo." });
+    const credential = verified.registrationInfo.credential;
+    const credentialRef = credentials.doc(credential.id);
+    await db.runTransaction(async (transaction) => {
+      const [latestChallenge, existingCredential] = await Promise.all([transaction.get(challengeRef), transaction.get(credentialRef)]);
+      if (!latestChallenge.exists || latestChallenge.data()?.expiresAt < Date.now()) throw new Error("Solicitação biométrica expirada. Tente novamente.");
+      if (existingCredential.exists) throw new Error("Esta biometria já está cadastrada em outra conta.");
+      transaction.set(credentialRef, { uid: identity.uid, email: identity.email, publicKey: Buffer.from(credential.publicKey).toString("base64"), counter: credential.counter, transports: credential.transports || [], deviceType: verified.registrationInfo.credentialDeviceType, backedUp: verified.registrationInfo.credentialBackedUp, createdAt: admin.firestore.FieldValue.serverTimestamp() });
+      transaction.delete(challengeRef);
+    });
+    return res.status(200).json({ success: true });
+  }
+
+  if (action === "passkey-auth-options") {
+    const { origin, rpID } = getWebAuthnContext(req);
+    const options = await generateAuthenticationOptions({ rpID, timeout: 60_000, userVerification: "required" });
+    const challengeId = randomId();
+    await challenges.doc(challengeId).set({ purpose: "authenticate", challenge: options.challenge, origin, rpID, expiresAt: addMinutes(5) });
+    return res.status(200).json({ options, challengeId });
+  }
+
+  if (action === "passkey-auth-verify") {
+    const challengeId = String(body.challengeId || "");
+    const challengeRef = challenges.doc(challengeId);
+    const challengeSnap = await challengeRef.get();
+    const challenge = challengeSnap.data();
+    if (!challengeSnap.exists || challenge?.purpose !== "authenticate" || challenge.expiresAt < Date.now()) return res.status(400).json({ error: "Solicitação biométrica expirada. Tente novamente." });
+    const credentialId = String(body.response?.id || "");
+    const credentialRef = credentials.doc(credentialId);
+    const credentialSnap = await credentialRef.get();
+    if (!credentialSnap.exists) return res.status(401).json({ error: "Biometria não cadastrada. Entre com sua senha e cadastre este dispositivo." });
+    const stored = credentialSnap.data();
+    const verified = await verifyAuthenticationResponse({
+      response: body.response, expectedChallenge: challenge.challenge, expectedOrigin: challenge.origin, expectedRPID: challenge.rpID,
+      requireUserVerification: true,
+      credential: { id: credentialId, publicKey: new Uint8Array(Buffer.from(stored.publicKey, "base64")), counter: Number(stored.counter || 0), transports: stored.transports || [] },
+    });
+    if (!verified.verified) return res.status(401).json({ error: "Não foi possível validar a biometria." });
+    const user = await admin.auth().getUser(stored.uid);
+    if (user.disabled || normalizeEmail(user.email) !== normalizeEmail(stored.email)) return res.status(403).json({ error: "Esta conta Firebase está indisponível." });
+    const token = await admin.auth().createCustomToken(stored.uid);
+    await db.runTransaction(async (transaction) => {
+      const [latestChallenge, latestCredential] = await Promise.all([transaction.get(challengeRef), transaction.get(credentialRef)]);
+      if (!latestChallenge.exists || latestChallenge.data()?.expiresAt < Date.now()) throw new Error("Solicitação biométrica expirada. Tente novamente.");
+      if (!latestCredential.exists || latestCredential.data()?.uid !== stored.uid || Number(latestCredential.data()?.counter || 0) !== Number(stored.counter || 0)) throw new Error("A biometria já foi usada. Tente novamente.");
+      transaction.update(credentialRef, { counter: verified.authenticationInfo.newCounter });
+      transaction.delete(challengeRef);
+    });
+    return res.status(200).json({ customToken: token });
+  }
+
+  if (action === "watch-login-create") {
+    const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    let code = "";
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      code = Array.from({ length: 6 }, () => alphabet[crypto.randomInt(alphabet.length)]).join("");
+      const existing = await watchCodes.doc(code).get();
+      if (!existing.exists) break;
+      code = "";
+    }
+    if (!code) return res.status(503).json({ error: "Não foi possível iniciar o pareamento. Tente novamente." });
+    const secret = randomId(32);
+    await watchCodes.doc(code).create({ status: "pending", secretHash: hashSecret(secret), expiresAt: addMinutes(5) });
+    return res.status(200).json({ code, secret, expiresInSeconds: 300 });
+  }
+
+  if (action === "watch-login-approve") {
+    const identity = await getFirebaseIdentity(req);
+    if (!identity) return res.status(401).json({ error: "Faça login no MyPlacar para aprovar o relógio." });
+    const userProfile = await db.collection("users").doc(identity.email).get();
+    if (!userProfile.exists) return res.status(404).json({ error: "Perfil MyPlacar não encontrado." });
+    const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const codeRef = watchCodes.doc(code);
+    const approved = await db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(codeRef);
+      const data = snap.data();
+      if (!snap.exists || data?.status !== "pending" || data.expiresAt < Date.now()) return false;
+      transaction.update(codeRef, { status: "approved", uid: identity.uid, email: identity.email, approvedAt: admin.firestore.FieldValue.serverTimestamp() });
+      return true;
+    });
+    if (!approved) return res.status(404).json({ error: "Código inexistente, expirado ou já utilizado." });
+    return res.status(200).json({ success: true });
+  }
+
+  if (action === "watch-login-poll") {
+    const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const secret = String(body.secret || "");
+    const codeRef = watchCodes.doc(code);
+    const outcome = await db.runTransaction(async (transaction) => {
+      const snap = await transaction.get(codeRef);
+      const data = snap.data();
+      if (!snap.exists || !data || data.expiresAt < Date.now()) {
+        if (snap.exists) transaction.delete(codeRef);
+        return { status: "expired" };
+      }
+      const actualHash = Buffer.from(hashSecret(secret), "hex");
+      const expectedHash = Buffer.from(String(data.secretHash || ""), "hex");
+      if (actualHash.length !== expectedHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) return { status: "invalid" };
+      if (data.status !== "approved") return { status: "pending" };
+      transaction.delete(codeRef);
+      return { status: "approved", uid: data.uid, email: data.email };
+    });
+    if (outcome.status === "invalid") return res.status(401).json({ error: "Pareamento inválido." });
+    if (outcome.status === "expired") return res.status(410).json({ status: "expired", error: "O código expirou. Gere um novo no relógio." });
+    if (outcome.status === "pending") return res.status(200).json({ status: "pending" });
+    const user = await admin.auth().getUser(outcome.uid);
+    if (user.disabled || normalizeEmail(user.email) !== normalizeEmail(outcome.email)) return res.status(403).json({ error: "Esta conta Firebase está indisponível." });
+    return res.status(200).json({ status: "approved", customToken: await admin.auth().createCustomToken(outcome.uid) });
+  }
+
+  return res.status(400).json({ error: "Ação de autenticação inválida." });
+}
+
 const sponsorUserKey = (value) => crypto
   .createHmac("sha256", process.env.SPONSOR_ANALYTICS_HASH_SECRET || process.env.FIREBASE_SERVICE_ACCOUNT || "myplacar-sponsor-analytics")
   .update(String(value || "").trim().toLowerCase())
@@ -61,15 +247,18 @@ const sponsorUserKey = (value) => crypto
 async function handleSponsorAnalyticsAction(req, res, db, { action, eventPin, adminEmail, sponsorId }) {
   const authorization = String(req.headers.authorization || "");
   const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token) return res.status(401).json({ error: "Autenticação necessária" });
-
-  let user;
+  if (!token) return res.status(401).json({ error: "Sessão Firebase Auth obrigatória" });
+  let identity;
   try {
-    user = await admin.auth().verifyIdToken(token);
+    const decoded = await admin.auth().verifyIdToken(token);
+    const email = normalizeEmail(decoded.email);
+    if (email) identity = { email, uid: decoded.uid };
   } catch {
-    return res.status(401).json({ error: "Autenticação inválida" });
+    return res.status(401).json({ error: "Sessão Firebase Auth inválida ou expirada" });
   }
-  const email = normalizeEmail(user.email);
+  if (!identity) return res.status(401).json({ error: "Conta Firebase sem email válido" });
+
+  const email = identity.email;
   const eventRef = db.collection("events").doc(eventPin);
 
   if (action === "track-sponsor-click") {
@@ -88,14 +277,14 @@ async function handleSponsorAnalyticsAction(req, res, db, { action, eventPin, ad
     const isRegistered = Boolean(matchingEntry && matchingEntry.disabled !== true && matchingEntry.paymentStatus !== "Cancelado");
     await eventRef.collection("sponsor_clicks").add({
       sponsorId,
-      userKey: sponsorUserKey(email || user.uid),
+      userKey: sponsorUserKey(email || identity.uid),
       registeredAtClick: isRegistered,
       clickedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     return res.status(200).json({ success: true });
   }
 
-  if (normalizeEmail(user.email) !== normalizeEmail(adminEmail) || !(await checkAdminAuthorization(db, email, eventPin))) {
+  if (email !== normalizeEmail(adminEmail) || !(await checkAdminAuthorization(db, email, eventPin))) {
     return res.status(403).json({ error: "Acesso negado: usuário não administra este evento" });
   }
 
@@ -171,6 +360,15 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
   const { action, eventPin, adminEmail } = body;
+
+  if (accessActions.has(action)) {
+    try {
+      return await handleFirebaseAccessAction(req, res, admin.firestore(), body);
+    } catch (error) {
+      console.error("Erro na autenticação Firebase adicional:", error);
+      return res.status(400).json({ error: error?.message || "Não foi possível concluir a autenticação." });
+    }
+  }
 
   const sponsorAnalyticsAction = action === "track-sponsor-click" || action === "sponsor-analytics";
   if (!eventPin || (!adminEmail && !sponsorAnalyticsAction)) {

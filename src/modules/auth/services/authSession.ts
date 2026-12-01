@@ -1,5 +1,3 @@
-import type { UserProfile } from '../types';
-
 const SAVED_EMAIL_KEY = 'MyPlacarSavedEmail';
 const SAVED_PIN_KEY = 'MyPlacarSavedPin';
 const LEGACY_USER_KEY = 'MyPlacarUser';
@@ -13,7 +11,7 @@ const PENDING_REFERRAL_KEY = 'MyPlacarPendingReferral';
 const PENDING_REFERRAL_PIN_KEY = 'MyPlacarPendingReferralPin';
 const SESSION_LOGIN_METHOD_KEY = 'myPlacarSessionLoginMethod';
 
-export type SessionLoginMethod = 'password' | 'biometric' | 'pin' | 'google' | 'watch';
+export type SessionLoginMethod = 'password' | 'biometric' | 'google';
 
 export const setSessionLoginMethod = (method: SessionLoginMethod) => {
   localStorage.setItem(SESSION_LOGIN_METHOD_KEY, method);
@@ -21,36 +19,16 @@ export const setSessionLoginMethod = (method: SessionLoginMethod) => {
 
 export const getSessionLoginMethod = (): SessionLoginMethod | null => {
   const value = localStorage.getItem(SESSION_LOGIN_METHOD_KEY);
-  return value === 'password' || value === 'biometric' || value === 'pin' || value === 'google' || value === 'watch'
+  return value === 'password' || value === 'biometric' || value === 'google'
     ? value
     : null;
 };
 
-const parseProfile = (value: string | null): UserProfile | null => {
-  if (!value) return null;
-
-  try {
-    return JSON.parse(value) as UserProfile;
-  } catch {
-    return null;
-  }
-};
-
 export const getSavedEmail = () => localStorage.getItem(SAVED_EMAIL_KEY) || localStorage.getItem('myPlacarSavedEmail') || localStorage.getItem('myPlacarLastTypedEmail') || '';
 
-export const getSavedPin = () => localStorage.getItem(SAVED_PIN_KEY) || '';
-
-export const getSavedAuthMethod = (): 'pin' | 'password' => {
-  const profile = parseProfile(localStorage.getItem(USER_PROFILE_KEY));
-  if (profile?.authMethod === 'pin' || profile?.authMethod === 'password') {
-    return profile.authMethod;
-  }
-
-  return 'password';
-};
-
-export const getOfflineProfile = (): UserProfile | null => {
-  return parseProfile(localStorage.getItem(USER_PROFILE_KEY)) || parseProfile(localStorage.getItem(LOWER_USER_PROFILE_KEY));
+export const clearLegacyPinLoginData = () => {
+  localStorage.removeItem(SAVED_PIN_KEY);
+  localStorage.removeItem('myPlacarSavedPin');
 };
 
 export const getPendingVerifyCode = () => localStorage.getItem(PENDING_VERIFY_CODE_KEY) || '';
@@ -65,7 +43,7 @@ export const saveUrlVerificationCode = (code: string) => {
 
 export const clearPasswordResetSession = () => {
   localStorage.removeItem(SAVED_EMAIL_KEY);
-  localStorage.removeItem(SAVED_PIN_KEY);
+  clearLegacyPinLoginData();
   localStorage.removeItem(LEGACY_USER_KEY);
   localStorage.removeItem(REMEMBER_ME_KEY);
 };
@@ -100,14 +78,6 @@ export const forgetEmail = () => {
   localStorage.removeItem(SAVED_EMAIL_KEY);
 };
 
-export const rememberPin = (pin: string) => {
-  localStorage.setItem(SAVED_PIN_KEY, pin);
-};
-
-export const forgetPin = () => {
-  localStorage.removeItem(SAVED_PIN_KEY);
-};
-
 export const clearAllAuthSessions = () => {
   localStorage.removeItem(SESSION_LOGIN_METHOD_KEY);
   localStorage.removeItem(SAVED_EMAIL_KEY);
@@ -125,18 +95,4 @@ export const clearAllAuthSessions = () => {
   localStorage.removeItem(PENDING_REFERRAL_PIN_KEY);
   localStorage.removeItem('myPlacarPendingReferral');
   localStorage.removeItem('myPlacarPendingReferralPin');
-};
-
-export const saveWatchLoginCache = (data: {
-  email: string;
-  pin: string;
-  rememberMe?: boolean;
-  profile?: unknown;
-}) => {
-  localStorage.setItem(SAVED_EMAIL_KEY, data.email);
-  localStorage.setItem(SAVED_PIN_KEY, data.pin);
-
-  if (data.rememberMe) {
-    localStorage.setItem(LOWER_USER_PROFILE_KEY, JSON.stringify(data.profile));
-  }
 };

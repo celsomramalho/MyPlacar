@@ -1,16 +1,13 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { User, ShieldCheck, Save, Loader2, LogOut, Smartphone, Laptop, Watch, CheckCircle2, AlertCircle, Mic, MapPin, Camera, RotateCw, Star, Eye, EyeOff, Hash, Lock, Check as CheckIcon, Shield, Fingerprint } from 'lucide-react';
+import { User, ShieldCheck, Save, Loader2, LogOut, Smartphone, Laptop, Watch, CheckCircle2, AlertCircle, Mic, MapPin, Camera, RotateCw, Star, Eye, EyeOff, Hash, Fingerprint } from 'lucide-react';
 import { Input } from '@shared/components/Input';
 import { Button } from '@shared/components/Button';
 import { MatchSettings } from '../../../types';
 import type { UserProfile } from '@modules/auth/types';
-import { validatePassword } from '@modules/auth/services/passwordPolicy';
 import { formatPortugueseName, applyGoldenRule } from '@shared/utils/formatters';
 import { MarsIcon, VenusIcon } from '@shared/components/GenderIcons';
 import { APP_VERSION } from '../../../constants';
-import { getAuthInstance, getDb, updateUserProfileFields } from '@infra/firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import {
   detectDeviceLabel,
   readLocalDeviceLabel,
@@ -24,6 +21,7 @@ import {
   type RequestableProfilePermission,
 } from '../services/profilePermissions';
 import { reloadAppWithFreshVersion } from '../services/profileVersionUpdate';
+import { requestFirebaseAccess } from '@modules/auth/services/firebaseAccess';
 
 interface Props {
   profile: UserProfile;
@@ -37,8 +35,6 @@ interface Props {
   setSettings?: React.Dispatch<React.SetStateAction<MatchSettings>>;
   onVersionTap?: () => void;
 }
-
-type PermissionType = 'mic' | 'loc' | 'cam' | 'passkey';
 
 const getDeviceIcon = (label: string) => {
   const l = label.toLowerCase();
@@ -68,8 +64,6 @@ const formatPhone = (value: string) => {
 
 export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, onLogout, onGoAdmin, onCheckUpdate, setIsUpdatingVersion, settings, setSettings, onVersionTap }) => {
   const [isSaving, setIsSaving] = useState(false);
-  const [isRegisteringPasskey, setIsRegisteringPasskey] = useState(false);
-  const [confirmResetPasskey, setConfirmResetPasskey] = useState(false);
   const [requesting, setRequesting] = useState<string | null>(null);
   const [isTestingLat, setIsTestingLat] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
@@ -83,113 +77,36 @@ export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, on
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateFeedback, setUpdateFeedback] = useState<string | null>(null);
   const [remoteVersionFound, setRemoteVersionFound] = useState<string | null>(null);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyFeedback, setPasskeyFeedback] = useState('');
 
   const [localDeviceLabel, setLocalDeviceLabel] = useState(() => {
     return readLocalDeviceLabel();
   });
 
-  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [isMigrating, setIsMigrating] = useState(false);
-  const [migrationError, setMigrationError] = useState<string | null>(null);
-
   const isPremium = profile.planType === 'premium';
 
-  useEffect(() => {
-    const auth = getAuthInstance();
-    if (!auth) return;
-
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (user) {
-        const hasPassword = user.providerData.some(p => p.providerId === 'password');
-        if (hasPassword && (profile.authMethod === 'pin' || !profile.authMethod)) {
-          const updated: UserProfile = { ...profile, authMethod: 'password' };
-          setProfile(updated);
-          try {
-            localStorage.setItem('myPlacarUserProfile', JSON.stringify(updated));
-          } catch (e) {}
-          setIsMigrationModalOpen(false);
-          return;
-        }
-      }
-      
-      if (profile.authMethod === 'pin' || !profile.authMethod) {
-        setIsMigrationModalOpen(true);
-      } else {
-        setIsMigrationModalOpen(false);
-      }
-    });
-
-    return () => unsubscribe();
-  }, [profile.authMethod, profile.email]);
-
-  const passwordValidation = validatePassword(newPassword);
-
-  const handleCreatePassword = async () => {
-    if (!passwordValidation.isValid) return;
-    
-    setIsMigrating(true);
-    setMigrationError(null);
+  const registerPasskey = async () => {
+    setPasskeyBusy(true);
+    setPasskeyFeedback('');
     try {
+      if (!window.isSecureContext || !window.PublicKeyCredential) throw new Error('A biometria não está disponível neste navegador. Use o endereço seguro do MyPlacar.');
+      const [{ getAuthInstance }, { startRegistration }] = await Promise.all([
+        import('@infra/firebase/authClient'), import('@simplewebauthn/browser'),
+      ]);
       const auth = getAuthInstance();
-      const db = getDb();
-      if (!auth || !db) throw new Error("Erro de conexão com o servidor.");
-
-      const cleanEmail = profile.email.toLowerCase().trim();
-
-      try {
-        await createUserWithEmailAndPassword(auth, cleanEmail, newPassword);
-      } catch (unknownError) {
-        const authError = unknownError as { code?: string; message?: string };
-        console.log("Firebase Auth Error Details:", { code: authError.code, message: authError.message, full: unknownError });
-        if (authError.code === 'auth/email-already-in-use') {
-          try {
-            await signInWithEmailAndPassword(auth, cleanEmail, newPassword);
-          } catch (signInError) {
-            const signInAuthError = signInError as { code?: string; message?: string };
-            if (signInAuthError.code === 'auth/wrong-password' || signInAuthError.code === 'auth/invalid-credential') {
-              throw new Error("Este e-mail já possui uma senha cadastrada diferente da digitada.");
-            }
-            throw signInError;
-          }
-        } else if (authError.code === 'auth/invalid-email') {
-          throw new Error("O formato do e-mail é inválido.");
-        } else if (authError.code === 'auth/network-request-failed') {
-          throw new Error("Falha na conexão com a internet. Verifique seu sinal.");
-        } else if (authError.code === 'auth/weak-password') {
-          throw new Error("A senha escolhida é muito fraca para o sistema.");
-        } else if (authError.message?.includes('signup-are-blocked') || authError.code === 'auth/operation-not-allowed') {
-          throw new Error(`O cadastro de novas senhas está temporariamente desativado pelo administrador. (Erro: ${authError.code})`);
-        } else {
-          throw new Error(`${authError.message || 'Erro desconhecido'} (Código: ${authError.code || 'sem código'})`);
-        }
-      }
-
-      // Pequena pausa para garantir que a sessão do Firebase Auth seja propagada
-      await new Promise(resolve => setTimeout(resolve, 500));
-
-      const updatedProfile: UserProfile = { ...profile, authMethod: 'password' };
-      setProfile(updatedProfile);
-      
-      // Persistência imediata no localStorage e Firestore
-      try {
-        localStorage.setItem('myPlacarUserProfile', JSON.stringify(updatedProfile));
-        await updateUserProfileFields(db, cleanEmail, {
-          authMethod: 'password'
-        });
-      } catch (e) {
-        console.error("Erro ao persistir migração:", e);
-      }
-      
-      setIsMigrationModalOpen(false);
-    } catch (unknownMigrationError) {
-      const migrationError = unknownMigrationError as { message?: string };
-      console.error("Erro na migração:", migrationError);
-      setMigrationError(migrationError.message || "Erro ao processar sua nova senha. Tente novamente.");
-    } finally {
-      setIsMigrating(false);
-    }
+      if (!auth) throw new Error('Firebase Auth não está disponível.');
+      await auth.authStateReady();
+      const user = auth.currentUser;
+      if (!user || user.email?.trim().toLowerCase() !== profile.email.trim().toLowerCase()) throw new Error('Entre novamente na sua conta Firebase para cadastrar a biometria.');
+      const token = await user.getIdToken();
+      const { options, challengeId } = await requestFirebaseAccess('passkey-register-options', {}, token);
+      const response = await startRegistration({ optionsJSON: options });
+      await requestFirebaseAccess('passkey-register-verify', { challengeId, response }, token);
+      setPasskeyFeedback('Biometria cadastrada. Você poderá usá-la na próxima entrada neste domínio.');
+    } catch (error) {
+      setPasskeyFeedback(error instanceof Error ? error.message : 'Não foi possível cadastrar a biometria.');
+    } finally { setPasskeyBusy(false); }
   };
 
   // Detecção automática de hardware
@@ -267,103 +184,7 @@ export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, on
     { id: 'mic', label: 'Microfone', sublabel: 'Para comandos de voz', icon: <Mic size={22} />, color: 'bg-blue-50 text-blue-500' },
     { id: 'loc', label: 'Localização', sublabel: 'Para mapa das partidas', icon: <MapPin size={22} />, color: 'bg-green-50 text-green-500' },
     { id: 'cam', label: 'Câmera', sublabel: 'Para escanear parceiros', icon: <Camera size={22} />, color: 'bg-emerald-50 text-emerald-500' },
-    { id: 'passkey', label: 'Biometria', sublabel: 'Login sem senha', icon: <Fingerprint size={22} />, color: 'bg-blue-50 text-blue-500' }
   ];
-
-  const handleRegisterPasskey = async (isReset = false) => {
-    if (!globalThis.PublicKeyCredential) {
-      alert("Seu navegador ou dispositivo não suporta biometria.");
-      return;
-    }
-
-    setIsRegisteringPasskey(true);
-    setConfirmResetPasskey(false);
-    try {
-      // Se for recadastro, limpa a chave antiga do Firestore antes de gerar uma nova
-      if (isReset && profile.email) {
-        try {
-          const db = getDb();
-          if (db) {
-            await updateUserProfileFields(db, profile.email, {
-              passkeyCredentialId: "",
-              passkeyPublicKey: ""
-            });
-          }
-        } catch (clearErr) {
-          console.warn("Myplacar: Não foi possível limpar chave antiga.", clearErr);
-        }
-      }
-
-      const challenge = new Uint8Array(32);
-      globalThis.crypto.getRandomValues(challenge);
-
-      const userId = profile.email || 'user';
-      const userHandle = new TextEncoder().encode(userId);
-
-      const publicKeyCredentialCreationOptions: PublicKeyCredentialCreationOptions = {
-        challenge,
-        rp: {
-          name: "MyPlacar",
-          id: globalThis.location.hostname,
-        },
-        user: {
-          id: userHandle,
-          name: userId,
-          displayName: profile.nickname || profile.name || userId,
-        },
-        pubKeyCredParams: [{ alg: -7, type: "public-key" }, { alg: -257, type: "public-key" }],
-        authenticatorSelection: {
-          authenticatorAttachment: "platform",
-          userVerification: "required",
-          residentKey: "required",
-        },
-        timeout: 60000,
-        attestation: "none",
-      };
-
-      const credential = await navigator.credentials.create({
-        publicKey: publicKeyCredentialCreationOptions,
-      }) as PublicKeyCredential | null;
-
-      if (credential && credential.rawId) {
-        const rawId = btoa(String.fromCharCode(...new Uint8Array(credential.rawId)));
-        const updatedProfile = {
-          ...profile,
-          passkeyCredentialId: rawId,
-          passkeyPublicKey: "registered"
-        };
-        setProfile(updatedProfile);
-
-        // Salvamento imediato para garantir persistência
-        try {
-          localStorage.setItem('myPlacarUserProfile', JSON.stringify(updatedProfile));
-          const db = getDb();
-          if (db && profile.email) {
-            await updateUserProfileFields(db, profile.email, {
-              passkeyCredentialId: rawId,
-              passkeyPublicKey: "registered"
-            });
-          }
-        } catch (saveErr) {
-          console.error("Myplacar: Erro ao salvar biometria imediatamente.", saveErr);
-        }
-
-        alert(isReset ? "Biometria recadastrada com sucesso!" : "Biometria cadastrada e salva com sucesso!");
-      }
-    } catch (unknownErr) {
-      const err = unknownErr as { name?: string; message?: string };
-      console.error(err);
-      if (err.name === 'InvalidStateError') {
-        alert("Esta chave já está cadastrada neste dispositivo. Tente usar outro método de autenticação biométrica.");
-      } else if (err.name === 'NotAllowedError') {
-        alert("Recadastro cancelado pelo usuário.");
-      } else {
-        alert("Não foi possível habilitar a biometria neste dispositivo.");
-      }
-    } finally {
-      setIsRegisteringPasskey(false);
-    }
-  };
 
   const handleNameChange = (val: string) => {
     const formatted = formatPortugueseName(val);
@@ -502,49 +323,7 @@ export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, on
                   <span className="text-[10px] font-bold text-black mt-1 leading-tight">{item.sublabel}</span>
                 </div>
                 <div className="flex justify-end">
-                  {item.id === 'passkey' ? (
-                    profile.passkeyCredentialId ? (
-                      confirmResetPasskey ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => setConfirmResetPasskey(false)}
-                            className="text-[10px] font-black text-slate-500 px-3 py-2 border border-slate-200 rounded-xl active:scale-95 transition-all"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            onClick={() => handleRegisterPasskey(true)}
-                            disabled={isRegisteringPasskey}
-                            className="text-[10px] font-black text-white px-3 py-2 bg-red-500 rounded-xl active:scale-95 shadow-sm transition-all"
-                          >
-                            {isRegisteringPasskey ? <Loader2 size={12} className="animate-spin" /> : 'Confirmar'}
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <div className="flex items-center gap-1 text-blue-500">
-                            <CheckCircle2 size={16} />
-                            <span className="text-[10px] font-black uppercase">Ativo</span>
-                          </div>
-                          <button
-                            onClick={() => setConfirmResetPasskey(true)}
-                            className="text-[10px] font-black text-slate-500 px-3 py-2 border border-slate-200 rounded-xl active:scale-95 transition-all"
-                          >
-                            Recadastrar
-                          </button>
-                        </div>
-                      )
-                    ) : (
-                      <button
-                        onClick={() => handleRegisterPasskey(false)}
-                        disabled={isRegisteringPasskey}
-                        className="text-[10px] font-black text-white px-4 py-2 bg-blue-600 rounded-xl active:scale-95 shadow-sm transition-all"
-                      >
-                        {isRegisteringPasskey ? <Loader2 size={12} className="animate-spin" /> : 'Habilitar'}
-                      </button>
-                    )
-                  ) : (
-                    status === 'granted' ? (
+                  {status === 'granted' ? (
                       <div className="flex items-center gap-1 text-green-500">
                          <CheckCircle2 size={20} />
                          <span className="text-[10px] font-black uppercase">Ativo</span>
@@ -570,8 +349,7 @@ export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, on
                       >
                         {requesting === item.id ? <Loader2 size={12} className="animate-spin" /> : 'Permitir'}
                       </button>
-                    )
-                  )}
+                    )}
                 </div>
               </div>
             );
@@ -579,118 +357,18 @@ export const ProfileScreen: React.FC<Props> = ({ profile, setProfile, onSave, on
         </div>
       </section>
 
+      <section className="bg-white rounded-[2rem] p-6 shadow-sm border border-gray-100 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center"><Fingerprint size={20} /></div>
+          <div><h4 className="font-black text-slate-900">Entrar com biometria</h4><p className="text-xs font-semibold text-slate-500">Use a digital, o rosto ou o bloqueio seguro deste aparelho.</p></div>
+        </div>
+        <Button onClick={registerPasskey} disabled={passkeyBusy} className="w-full py-4 rounded-2xl bg-violet-600 text-white font-black flex items-center justify-center gap-2">
+          {passkeyBusy ? <Loader2 size={18} className="animate-spin" /> : <Fingerprint size={18} />} Cadastrar biometria neste aparelho
+        </Button>
+        {passkeyFeedback && <p role="status" className="text-xs font-bold text-slate-600">{passkeyFeedback}</p>}
+      </section>
+
       <div className="flex flex-col gap-4 mt-2">
-        {/* Modal de Migração */}
-        {isMigrationModalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
-            <div className="bg-white w-full max-w-md rounded-[2.5rem] p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-300">
-              <div className="flex flex-col items-center text-center space-y-4">
-                <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-3xl flex items-center justify-center shadow-inner">
-                  <ShieldCheck size={40} strokeWidth={2.5} />
-                </div>
-                <div className="space-y-2">
-                  <h3 className="text-2xl font-black text-black tracking-tight">Segurança reforçada</h3>
-                  <p className="text-sm font-bold text-slate-500 leading-relaxed">
-                    Estamos melhorando a segurança do MyPlacar. Agora você precisa criar uma senha forte para acessar sua conta.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 ml-1">
-                    <Lock size={16} className="text-blue-600" />
-                    <label className="text-[13px] font-bold text-black leading-tight">Crie sua nova senha</label>
-                  </div>
-                  <Input 
-                    type={showNewPassword ? "text" : "password"} 
-                    value={newPassword} 
-                    onChange={e => setNewPassword(e.target.value)}
-                    className="h-16 text-lg font-bold rounded-3xl"
-                    placeholder="Sua senha forte"
-                    rightAction={<button onClick={() => setShowNewPassword(!showNewPassword)} className="p-3 text-slate-400">{showNewPassword ? <EyeOff size={20} /> : <Eye size={20} />}</button>}
-                  />
-                  
-                  {/* Indicador de força da senha */}
-                  <div className="flex gap-1.5 px-1 mt-2">
-                    {[1, 2, 3, 4].map((step) => {
-                      const strength = [
-                        passwordValidation.hasMinLength,
-                        passwordValidation.hasUpper,
-                        passwordValidation.hasLower,
-                        passwordValidation.hasSpecial
-                      ].filter(Boolean).length;
-                      
-                      let colorClass = "bg-slate-100";
-                      if (step <= strength) {
-                        if (strength <= 1) colorClass = "bg-red-500";
-                        else if (strength <= 2) colorClass = "bg-amber-500";
-                        else if (strength <= 3) colorClass = "bg-blue-500";
-                        else colorClass = "bg-emerald-500";
-                      }
-                      
-                      return (
-                        <div 
-                          key={step} 
-                          className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${colorClass}`}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="bg-slate-50 rounded-3xl p-5 space-y-3 border border-slate-100">
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Requisitos obrigatórios</p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className={`flex items-center gap-2 text-[11px] font-bold ${passwordValidation.hasMinLength ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <div className={`w-4 h-4 rounded-full flex items-center justify-center ${passwordValidation.hasMinLength ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                        {passwordValidation.hasMinLength && <CheckIcon size={10} />}
-                      </div>
-                      6+ caracteres
-                    </div>
-                    <div className={`flex items-center gap-2 text-[11px] font-bold ${passwordValidation.hasUpper ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <div className={`w-4 h-4 rounded-full flex items-center justify-center ${passwordValidation.hasUpper ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                        {passwordValidation.hasUpper && <CheckIcon size={10} />}
-                      </div>
-                      1 Maiúscula
-                    </div>
-                    <div className={`flex items-center gap-2 text-[11px] font-bold ${passwordValidation.hasLower ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <div className={`w-4 h-4 rounded-full flex items-center justify-center ${passwordValidation.hasLower ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                        {passwordValidation.hasLower && <CheckIcon size={10} />}
-                      </div>
-                      1 Minúscula
-                    </div>
-                    <div className={`flex items-center gap-2 text-[11px] font-bold ${passwordValidation.hasSpecial ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <div className={`w-4 h-4 rounded-full flex items-center justify-center ${passwordValidation.hasSpecial ? 'bg-emerald-100' : 'bg-slate-200'}`}>
-                        {passwordValidation.hasSpecial && <CheckIcon size={10} />}
-                      </div>
-                      1 Especial
-                    </div>
-                  </div>
-                </div>
-
-                {migrationError && (
-                  <div className="p-4 bg-red-50 text-red-500 rounded-2xl text-[11px] font-bold border border-red-100 flex items-center gap-2">
-                    <AlertCircle size={14} /> {migrationError}
-                  </div>
-                )}
-
-                <Button 
-                  onClick={handleCreatePassword}
-                  disabled={!passwordValidation.isValid || isMigrating}
-                  className="w-full py-6 rounded-4xl font-black shadow-xl text-lg bg-blue-600 text-white flex items-center justify-center gap-3"
-                >
-                  {isMigrating ? <Loader2 className="animate-spin" /> : <><Shield size={20} /> Ativar nova senha</>}
-                </Button>
-                
-                <p className="text-[10px] font-bold text-slate-400 text-center px-4">
-                  Seu PIN atual continuará funcionando apenas para identificação rápida entre parceiros.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
         <div id="profile-save">
           <Button 
             onClick={async () => { setIsSaving(true); await onSave(); setIsSaving(false); }} 

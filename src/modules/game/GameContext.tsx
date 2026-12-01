@@ -193,8 +193,8 @@ export const GameProvider: React.FC<GameProviderProps> = ({
 
   // ── Passo 4.1: userProfile migrado do App.tsx ────────────────────────────
   const [userProfile, setUserProfile] = useState<UserProfile>(() => {
-    const profile = safeJsonParse('myPlacarUserProfile', { name: '', nickname: '', email: '', phone: '', pin: '', isProfileComplete: false, authMethod: 'pin' as const });
-    return (profile && profile.email) ? profile : { name: '', nickname: '', email: '', phone: '', pin: '', isProfileComplete: false, authMethod: 'pin' };
+    const profile = safeJsonParse('myPlacarUserProfile', { name: '', nickname: '', email: '', phone: '', pin: '', isProfileComplete: false });
+    return (profile && profile.email) ? profile : { name: '', nickname: '', email: '', phone: '', pin: '', isProfileComplete: false };
   });
 
   const { currentScreen, setPlayerQueue, playerQueue, setModalConfig, setShowLiveControlOverlay, setCurrentScreen, isSettingsInicialSaved, setIsSettingsInicialSaved, setIsSettingsRegrasSaved, overlayAcceptedRef, setIsSavingJudge, isProfileSaved, setIsProfileSaved, setVoiceLogs, setIsRecoveryFromMatchOver, setIsWaitingSync } = useUI();
@@ -219,10 +219,7 @@ export const GameProvider: React.FC<GameProviderProps> = ({
             phone: userProfile.phone || '',
             gender: userProfile.gender || 'M',
             pin: userProfile.pin,
-            authMethod: userProfile.authMethod || 'pin',
             isProfileComplete: userProfile.isProfileComplete,
-            passkeyCredentialId: userProfile.passkeyCredentialId || null,
-            passkeyPublicKey: userProfile.passkeyPublicKey || null,
             updatedAt: serverTimestamp()
           }, { merge: true });
 
@@ -455,11 +452,8 @@ export const GameProvider: React.FC<GameProviderProps> = ({
   useEffect(() => {
     if (!prevProfileRef.current) { prevProfileRef.current = { ...userProfile }; return; }
     const prev = prevProfileRef.current;
-    if (prev.name !== userProfile.name || prev.nickname !== userProfile.nickname || prev.gender !== userProfile.gender || prev.authMethod !== userProfile.authMethod) {
+    if (prev.name !== userProfile.name || prev.nickname !== userProfile.nickname || prev.gender !== userProfile.gender) {
       setIsProfileSaved(false);
-    }
-    if (prev.authMethod === 'pin' && userProfile.authMethod === 'password') {
-      handleSaveProfile();
     }
   }, [userProfile, setIsProfileSaved, handleSaveProfile]);
 

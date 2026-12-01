@@ -9,9 +9,9 @@ import { HelpScreen } from './HelpScreen';
 import { SettingsHeader } from '../components/SettingsHeader.tsx';
 import { TeamSection } from '../components/TeamSection';
 import { SettingsTabs } from '../components/SettingsTabs.tsx';
-import { getDb } from '@infra/firebase';
-import { doc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { useScreenOnboarding, ScreenIntroCard, SpotlightTour } from '@shared/onboarding';
+import { CheckCircle2, Loader2, Watch } from 'lucide-react';
+import { requestFirebaseAccess } from '@modules/auth/services/firebaseAccess';
 
 interface Props {
   onDeleteMatch: (id: string) => void;
@@ -65,108 +65,6 @@ interface Props {
   onRegisterReplayTourProfile?: (fn: () => void) => void;
   onReplayTour?: (screen: any, tab?: string) => void;
 }
-
-// ─── Aprovação de login do relógio ────────────────────────────────────────────
-const WatchLoginApproval: React.FC = () => {
-  const { userProfile } = useGame();
-  const [code, setCode] = useState('');
-  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const handleApprove = async () => {
-    const trimmed = code.trim().toUpperCase();
-    if (trimmed.length !== 6) { setErrorMsg('Digite o código de 6 caracteres'); return; }
-    const db = getDb();
-    if (!db) { setErrorMsg('Sem conexão com o banco de dados'); return; }
-    if (!userProfile.email?.trim() || !userProfile.pin?.trim()) {
-      setErrorMsg('Não foi possível identificar a conta conectada neste celular. Entre novamente e tente aprovar o relógio.');
-      return;
-    }
-    setStatus('loading');
-    setErrorMsg('');
-    try {
-      const tokenRef = doc(db, 'watch_tokens', trimmed);
-      // getDocFromServer ignora cache — garante que o token existe de verdade
-      const snap = await getDocFromServer(tokenRef);
-      if (!snap.exists()) { setStatus('error'); setErrorMsg('Código não encontrado'); return; }
-      const data = snap.data();
-      if (data.status !== 'pending') { setStatus('error'); setErrorMsg('Código já utilizado ou expirado'); return; }
-      if (Date.now() > data.expiresAt) { setStatus('error'); setErrorMsg('Código expirado'); return; }
-      const approvedProfile = Object.fromEntries(
-        Object.entries({
-          name: userProfile.name,
-          nickname: userProfile.nickname,
-          email: userProfile.email.trim().toLowerCase(),
-          pin: userProfile.pin.trim().toUpperCase(),
-          phone: userProfile.phone,
-          isProfileComplete: userProfile.isProfileComplete,
-          authMethod: userProfile.authMethod,
-          planType: userProfile.planType,
-        }).filter(([, value]) => value !== undefined),
-      );
-      // setDoc com merge evita problemas de permissão do updateDoc em docs criados por não-autenticados
-      await setDoc(tokenRef, {
-        status: 'approved',
-        email: userProfile.email.trim().toLowerCase(),
-        pin: userProfile.pin.trim().toUpperCase(),
-        rememberMe: true,
-        profile: approvedProfile,
-        approvedAt: Date.now(),
-      }, { merge: true });
-      setStatus('success');
-      setCode('');
-    } catch (e) {
-      console.error('[WatchLoginApproval] Erro ao aprovar token:', e);
-      const msg = e instanceof Error ? e.message : String(e);
-      setErrorMsg(`Erro: ${msg.includes('permission') || msg.includes('PERMISSION') ? 'Permissão negada no banco de dados — verifique as regras do Firestore' : msg}`);
-      setStatus('error');
-    }
-  };
-
-  return (
-    <div className="mt-4 p-4 bg-blue-50 rounded-2xl border border-blue-100 space-y-3">
-      <p className="text-xs font-black text-blue-800">🕐 Login rápido para relógio</p>
-      <p className="text-[11px] font-bold text-blue-500">Digite o código de 6 caracteres exibido no relógio para autorizar esta conta:</p>
-      <p className="text-xs font-black text-blue-900">{userProfile.email}</p>
-      {status === 'success' ? (
-        <div className="flex items-center gap-2 py-2">
-          <span className="text-green-600 font-black text-sm">✓ Relógio autorizado com sucesso!</span>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
-            <input
-              value={code}
-              onChange={e => { setCode(e.target.value.toUpperCase()); setStatus('idle'); setErrorMsg(''); }}
-              maxLength={6}
-              placeholder="Ex: K7X2M9"
-              className="w-full h-11 bg-white border border-blue-200 rounded-xl px-3 pr-10 font-black text-lg text-center text-blue-800 uppercase tracking-widest outline-none"
-            />
-            {code && (
-              <button
-                type="button"
-                onClick={() => { setCode(''); setStatus('idle'); setErrorMsg(''); }}
-                aria-label="Limpar código digitado"
-                title="Limpar código"
-                className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 rounded-md text-slate-400 text-xl font-bold leading-none hover:bg-slate-100 hover:text-slate-700"
-              >
-                ×
-              </button>
-            )}
-          </div>
-          <button
-            onClick={handleApprove}
-            disabled={status === 'loading' || code.length !== 6}
-            className="h-11 px-5 bg-blue-600 text-white rounded-xl font-black text-sm active:scale-95 disabled:opacity-50"
-          >
-            {status === 'loading' ? '...' : 'OK'}
-          </button>
-        </div>
-      )}
-      {errorMsg && <p className="text-xs font-bold text-red-500">{errorMsg}</p>}
-    </div>
-  );
-};
 
 export const SettingsScreen: React.FC<Props> = (props) => {
   const { userProfile, setUserProfile, matchSettings, setMatchSettings, matchHistory, setMatchHistory } = useGame();
@@ -244,7 +142,7 @@ export const SettingsScreen: React.FC<Props> = (props) => {
       case 'profile':
         return (
           <>
-            <ProfileScreen 
+          <ProfileScreen
               profile={userProfile} 
               setProfile={setUserProfile} 
               onSave={props.onSaveProfile}
@@ -255,8 +153,8 @@ export const SettingsScreen: React.FC<Props> = (props) => {
               settings={matchSettings}
               setSettings={setMatchSettings}
               onVersionTap={props.onVersionTap}
-            />
-            <WatchLoginApproval />
+          />
+          <WatchLoginApproval />
           </>
         );
       case 'history':
@@ -382,3 +280,30 @@ export const SettingsScreen: React.FC<Props> = (props) => {
     </div>
   );
 };
+
+function WatchLoginApproval() {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const approve = async () => {
+    setBusy(true);
+    setFeedback('');
+    try {
+      const { getAuthInstance } = await import('@infra/firebase/authClient');
+      const auth = getAuthInstance();
+      await auth?.authStateReady();
+      if (!auth?.currentUser) throw new Error('Entre na sua conta Firebase antes de aprovar o relógio.');
+      await requestFirebaseAccess('watch-login-approve', { code }, await auth.currentUser.getIdToken());
+      setFeedback('Relógio aprovado. O login será concluído automaticamente.');
+      setCode('');
+    } catch (error) { setFeedback(error instanceof Error ? error.message : 'Não foi possível aprovar este relógio.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="max-w-md mx-auto mt-5 bg-white rounded-[2rem] p-6 shadow-sm border border-gray-100 space-y-3">
+      <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-full bg-sky-50 text-sky-600 flex items-center justify-center"><Watch size={19} /></div><div><h4 className="font-black text-slate-900">Aprovar login no relógio</h4><p className="text-xs font-semibold text-slate-500">Digite o código temporário que aparece no relógio.</p></div></div>
+      <div className="flex gap-2"><input aria-label="Código exibido no relógio" value={code} onChange={event => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))} placeholder="ABC234" className="min-w-0 flex-1 h-12 rounded-xl border border-slate-200 bg-slate-50 px-4 text-center text-lg font-black tracking-widest" /><button onClick={approve} disabled={busy || code.length !== 6} className="rounded-xl bg-sky-600 px-4 font-black text-white disabled:opacity-50">{busy ? <Loader2 size={18} className="animate-spin" /> : 'Aprovar'}</button></div>
+      {feedback && <p role="status" className="text-xs font-bold text-slate-600 flex items-center gap-1">{feedback.startsWith('Relógio') && <CheckCircle2 size={14} className="text-emerald-600" />}{feedback}</p>}
+    </section>
+  );
+}

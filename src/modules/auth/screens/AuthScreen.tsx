@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mail, Lock, Loader2, CheckCircle2, AlertCircle, ArrowRight, UserPlus, LogIn, MailCheck, ExternalLink, ShieldCheck, Eye, EyeOff, Send, SearchCheck, KeyRound, Sparkles, Ticket, RotateCw, ArrowLeft, Hash, User as UserIcon, Check as CheckIcon, Trophy, WifiOff, Fingerprint, Wifi, Download, Smartphone } from 'lucide-react';
+import { Mail, Lock, Loader2, CheckCircle2, AlertCircle, ArrowRight, UserPlus, LogIn, MailCheck, ExternalLink, ShieldCheck, Eye, EyeOff, Send, SearchCheck, KeyRound, Sparkles, Ticket, RotateCw, ArrowLeft, Hash, User as UserIcon, Check as CheckIcon, Trophy, WifiOff, Wifi, Download, Smartphone, Fingerprint, Watch } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { Input } from '@shared/components/Input';
 import { Button } from '@shared/components/Button';
@@ -11,14 +11,15 @@ import { emailService } from '@infra/email';
 import { formatPortugueseName, applyGoldenRule } from '@shared/utils/formatters';
 import { APP_VERSION } from '../../../constants.ts';
 import { isWatchDevice } from '@shared/utils/device';
-import { generateEmailVerificationCode, generateUserPin, generateWatchCode } from '../services/authCodes';
-import { clearPasswordResetSession, clearPendingRegistration, forgetEmail, forgetPin, getOfflineProfile, getPendingName, getPendingPassword, getPendingVerifyCode, getSavedAuthMethod, getSavedEmail, getSavedPin, rememberEmail, rememberPin, savePendingRegistration, saveUrlVerificationCode, saveWatchLoginCache, setSessionLoginMethod } from '../services/authSession';
+import { generateEmailVerificationCode, generateUserPin } from '../services/authCodes';
+import { clearLegacyPinLoginData, clearPasswordResetSession, clearPendingRegistration, forgetEmail, getPendingName, getPendingPassword, getPendingVerifyCode, getSavedEmail, rememberEmail, savePendingRegistration, saveUrlVerificationCode, setSessionLoginMethod } from '../services/authSession';
 import { buildPasswordResetActionCodeSettings, buildPasswordResetContinueUrl, clearAuthUrlParams, getPasswordResetParams, getPublicAuthOrigin } from '../services/authUrls';
 import { validatePassword } from '../services/passwordPolicy';
 import { useInstallPwa } from '@pwa/installPrompt';
 import { copyToClipboard } from '@shared/utils/clipboard';
 import { InstallSafariModal } from '../components/InstallSafariModal';
 import { InstallAndroidModal } from '../components/InstallAndroidModal';
+import { requestFirebaseAccess } from '../services/firebaseAccess';
 
 type FirebaseServices = typeof import('@infra/firebase');
 type FirebaseAuth = typeof import('firebase/auth');
@@ -31,20 +32,10 @@ const fetchUserProfileFromServer = (...args: Parameters<FirebaseServices['fetchU
   import('@infra/firebase/userProfiles').then(({ fetchUserProfileFromServer }) => fetchUserProfileFromServer(...args));
 const saveNewUserProfile = (...args: Parameters<FirebaseServices['saveNewUserProfile']>) =>
   import('@infra/firebase/userProfiles').then(({ saveNewUserProfile }) => saveNewUserProfile(...args));
-const saveUserProfile = (...args: Parameters<FirebaseServices['saveUserProfile']>) =>
-  import('@infra/firebase/userProfiles').then(({ saveUserProfile }) => saveUserProfile(...args));
-const findUserProfileByPasskeyCredentialId = (...args: Parameters<FirebaseServices['findUserProfileByPasskeyCredentialId']>) =>
-  import('@infra/firebase/userProfiles').then(({ findUserProfileByPasskeyCredentialId }) => findUserProfileByPasskeyCredentialId(...args));
 const findUserByPin = (...args: Parameters<FirebaseServices['findUserByPin']>) =>
   import('@infra/firebase/users').then(({ findUserByPin }) => findUserByPin(...args));
 const fetchEventByPin = (...args: Parameters<FirebaseServices['fetchEventByPin']>) =>
   import('@infra/firebase/events').then(({ fetchEventByPin }) => fetchEventByPin(...args));
-const createWatchLoginToken = (...args: Parameters<FirebaseServices['createWatchLoginToken']>) =>
-  import('@infra/firebase/watchTokens').then(({ createWatchLoginToken }) => createWatchLoginToken(...args));
-const deleteWatchLoginToken = (...args: Parameters<FirebaseServices['deleteWatchLoginToken']>) =>
-  import('@infra/firebase/watchTokens').then(({ deleteWatchLoginToken }) => deleteWatchLoginToken(...args));
-const subscribeWatchLoginToken = (...args: Parameters<FirebaseServices['subscribeWatchLoginToken']>) =>
-  import('@infra/firebase/watchTokens').then(({ subscribeWatchLoginToken }) => subscribeWatchLoginToken(...args));
 const signInWithEmailAndPassword = (...args: Parameters<FirebaseAuth['signInWithEmailAndPassword']>) =>
   import('firebase/auth').then(({ signInWithEmailAndPassword }) => signInWithEmailAndPassword(...args));
 const createUserWithEmailAndPassword = (...args: Parameters<FirebaseAuth['createUserWithEmailAndPassword']>) =>
@@ -105,12 +96,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
 
   const [oobCode, setOobCode] = useState(() => getPasswordResetParams().oobCode);
 
-  // ── Watch Login ────────────────────────────────────────────────────────────
-  const [watchCode, setWatchCode] = useState<string>('');
-  const [watchStatus, setWatchStatus] = useState<'idle' | 'waiting' | 'approved' | 'expired'>('idle');
-  const watchUnsubRef = useRef<(() => void) | null>(null);
-  const watchCompletionRef = useRef(false);
-
   const [email, setEmail] = useState(() => getSavedEmail());
   const handleEmailChange = (val: string) => {
     setEmail(val);
@@ -121,17 +106,15 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       }
     } catch {}
   };
-  const [pin, setPin] = useState(() => getSavedPin()); 
   const [password, setPassword] = useState('');
-  const [authMethod, setAuthMethod] = useState<'pin' | 'password'>(() => {
-    return getSavedAuthMethod();
-  });
-  const [isCheckingAuthMethod, setIsCheckingAuthMethod] = useState(false);
+  const [watchCode, setWatchCode] = useState('');
+  const [watchSecret, setWatchSecret] = useState('');
+  const [watchFeedback, setWatchFeedback] = useState('');
+  const watchPollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   
   const [verificationCode, setVerificationCode] = useState('');
   const [generatedVerifyCode, setGeneratedVerifyCode] = useState(() => getPendingVerifyCode());
-  const [showPin, setShowPin] = useState(false);
   const [name, setName] = useState(() => getPendingName());
   
   const [referralPin, setReferralPin] = useState(() => {
@@ -152,14 +135,40 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
   const [isAutoConfirming, setIsAutoConfirming] = useState(false);
   const [showRecoveryInfoModal, setShowRecoveryInfoModal] = useState(false);
   const [recoveryInfo, setRecoveryInfo] = useState<{ 
-    type: 'link' | 'pin', 
+    type: 'link',
     value: string,
     userName?: string,
     userEmail?: string,
     userUid?: string
-  }>({ type: 'pin', value: '' });
+  }>({ type: 'link', value: '' });
 
   // Monitor de conexão real — probe ativo em URL externa (não interceptada pelo SW)
+  useEffect(() => {
+    clearLegacyPinLoginData();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const restoreFirebaseSession = async () => {
+      if (getPasswordResetParams().isResetPassword) return;
+      const auth = await getAuthInstance();
+      if (!auth) return;
+      await auth.authStateReady();
+      const user = auth.currentUser;
+      const cleanEmail = user?.email?.trim().toLowerCase();
+      if (!cleanEmail) return;
+      const db = await getDb();
+      if (!db) return;
+      const profile = await fetchUserProfileFromServer(db, cleanEmail)
+        .catch(() => fetchUserProfile(db, cleanEmail));
+      if (cancelled || !profile || profile.email?.trim().toLowerCase() !== cleanEmail) return;
+      setSessionLoginMethod(user?.providerData.some(provider => provider.providerId === 'google.com') ? 'google' : 'password');
+      onAuthSuccess({ ...profile, isAdmin: profile.isAdmin === true }, true);
+    };
+    void restoreFirebaseSession().catch(error => console.warn('Não foi possível restaurar a sessão Firebase:', error));
+    return () => { cancelled = true; };
+  }, [onAuthSuccess]);
+
   useEffect(() => {
     let cancelled = false;
     const checkConnection = async () => {
@@ -234,8 +243,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
     return () => clearTimeout(timer);
   }, [appUrl, email, isOnline]);
 
-  // Em relógios e outros navegadores compactos, popups podem ser bloqueados.
-  // Finaliza aqui o login iniciado por redirecionamento do Google.
+  // Em navegadores compactos, popups podem ser bloqueados; conclui o redirecionamento Google do Firebase.
   useEffect(() => {
     let cancelled = false;
 
@@ -249,9 +257,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
           return false;
         }
       })();
-      // getRedirectResult initializes Auth and performs network work. Only resolve it
-      // after the watch flow explicitly started a redirect; normal login already
-      // restores its session through useAppAuth.
+      // getRedirectResult inicializa Auth. Só processa depois que o usuário iniciou o redirecionamento.
       if (!wasPendingRedirect) return;
       const auth = await getAuthInstance();
       if (!auth) return;
@@ -263,6 +269,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
 
         const cleanEmail = user.email.toLowerCase().trim();
         rememberEmail(cleanEmail);
+        setSessionLoginMethod('google');
         let userData = await fetchUserProfileFromServer(db, cleanEmail).catch(() => fetchUserProfile(db, cleanEmail));
 
         if (userData) {
@@ -278,7 +285,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
           email: cleanEmail,
           phone: '',
           pin: finalPin,
-          authMethod: 'password',
           isProfileComplete: true,
           emailVerified: true,
           referredByPin: referralPin.toUpperCase().trim(),
@@ -300,21 +306,10 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
           return;
         }
 
-        if (isWatchDevice()) {
-          setError(
-            'O navegador do relógio não permitiu o login direto com o Google. Use a opção "Entrar via celular" para conectar facilmente com seu smartphone.'
-          );
-        }
       } catch (e: any) {
         console.error('Google redirect login error:', e);
         if (!cancelled) {
-          if (isWatchDevice()) {
-            setError(
-              'O navegador do relógio bloqueou o login do Google. Use a opção "Entrar via celular" para conectar pelo seu smartphone sem precisar digitar.'
-            );
-          } else {
-            setError('Erro ao autenticar com google.');
-          }
+          setError('Erro ao autenticar com Google pelo Firebase. Tente novamente.');
         }
       }
     };
@@ -352,7 +347,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
         verifyPasswordResetCode(auth, codeParam).then(email => {
           setEmail(email);
           setPassword('');
-          setPin('');
         }).catch(() => {
           setMode('login');
           setOobCode('');
@@ -502,69 +496,16 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
     }
   };
 
-  useEffect(() => {
-    const checkAuthMethod = async () => {
-      if (!isOnline) return;
-      const cleanEmail = email.toLowerCase().trim();
-      if (cleanEmail.includes('@') && cleanEmail.includes('.')) {
-        const db = await getDb();
-        if (db) {
-          setIsCheckingAuthMethod(true);
-          try {
-            const userData = await fetchUserProfile(db, cleanEmail);
-            if (userData) {
-              // Fallback 'password': usuários sem authMethod explícito são antigos
-              // que ainda não migraram — PIN só aparece quando confirmado pelo Firestore
-              setAuthMethod(userData.authMethod === 'pin' ? 'pin' : 'password');
-            } else {
-              // E-mail não encontrado — mantém 'password' como padrão
-              setAuthMethod('password');
-            }
-          } catch (e) {
-            // Erro de rede — mantém o estado atual sem alterar
-          } finally {
-            setIsCheckingAuthMethod(false);
-          }
-        }
-      }
-    };
-    const timer = setTimeout(checkAuthMethod, 500);
-    return () => clearTimeout(timer);
-  }, [email, isOnline]);
-
   const passwordValidation = validatePassword(password);
 
   const handleLogin = async () => {
-    if (!email || (authMethod === 'pin' ? !pin : !password)) {
-      setError(authMethod === 'pin' ? "Preencha seu e-mail e pin de acesso." : "Preencha seu e-mail e senha.");
+    if (!email || !password) {
+      setError("Preencha seu e-mail e senha.");
       return;
     }
 
-    // Lógica de Login Offline
     if (!isOnline) {
-      const savedProfile = getOfflineProfile();
-      if (savedProfile) {
-          if (savedProfile.email.toLowerCase().trim() === email.toLowerCase().trim()) {
-            // Usa o authMethod do perfil salvo — mais confiável que o estado
-            // da tela que pode não ter sido verificado sem conexão
-            const savedAuthMethod = savedProfile.authMethod || 'password';
-            if (savedAuthMethod === 'pin') {
-              if (savedProfile.pin === pin.toUpperCase().trim()) {
-                onAuthSuccess(savedProfile, true);
-                return;
-              } else {
-                setError("Pin incorreto para acesso offline.");
-                return;
-              }
-            } else {
-              // Senha: permite acesso offline se o e-mail bater com o último logado
-              // (dispositivo privado, usuário já autenticou antes)
-              onAuthSuccess(savedProfile, true);
-              return;
-            }
-          }
-      }
-      setError("Acesso offline disponível apenas para o último usuário logado.");
+      setError("Para entrar, conecte-se à internet e autentique sua conta pelo Firebase.");
       return;
     }
 
@@ -577,7 +518,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       if (!db || !auth) throw new Error("Erro de conexão.");
       const cleanEmail = email.toLowerCase().trim();
 
-      if (authMethod === 'password') {
+      {
         try {
           const cleanPassword = password.trim();
           await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
@@ -606,25 +547,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
             setError("Erro ao autenticar. Tente novamente.");
           }
         }
-      } else {
-        const userData = await fetchUserProfileFromServer(db, cleanEmail);
-        if (userData) {
-          if (userData.pin === pin.toUpperCase().trim()) {
-            if (rememberMe) {
-              rememberEmail(cleanEmail);
-              rememberPin(pin.toUpperCase().trim());
-            } else {
-              forgetEmail();
-              forgetPin();
-            }
-            const enriched = { ...userData, isAdmin: userData.isAdmin === true };
-            onAuthSuccess(enriched, rememberMe);
-          } else {
-            setError("Pin incorreto, tente novamente.");
-          }
-        } else {
-          setError("E-mail não localizado no sistema.");
-        }
       }
     } catch (e: any) {
       setError("Não foi possível realizar o login agora.");
@@ -632,6 +554,71 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       setIsLoading(false);
     }
   };
+
+  const finishConvenienceLogin = async (customToken: string, method: 'biometric' | 'password') => {
+    const [{ signInWithCustomToken }, auth] = await Promise.all([
+      import('firebase/auth'), getAuthInstance(),
+    ]);
+    const db = await getDb();
+    if (!auth || !db) throw new Error('Firebase Auth não está disponível.');
+    const credential = await signInWithCustomToken(auth, customToken);
+    const cleanEmail = credential.user.email?.trim().toLowerCase();
+    if (!cleanEmail) throw new Error('A sessão Firebase não retornou um e-mail válido.');
+    const profile = await fetchUserProfileFromServer(db, cleanEmail).catch(() => fetchUserProfile(db, cleanEmail));
+    if (!profile) throw new Error('Perfil MyPlacar não encontrado para esta conta.');
+    setSessionLoginMethod(method);
+    rememberEmail(cleanEmail);
+    onAuthSuccess({ ...profile, isAdmin: profile.isAdmin === true }, true);
+  };
+
+  const handlePasskeyLogin = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      if (!window.isSecureContext || !window.PublicKeyCredential) throw new Error('A biometria não está disponível neste navegador.');
+      const { startAuthentication } = await import('@simplewebauthn/browser');
+      const { options, challengeId } = await requestFirebaseAccess('passkey-auth-options');
+      const response = await startAuthentication({ optionsJSON: options });
+      const result = await requestFirebaseAccess('passkey-auth-verify', { challengeId, response });
+      await finishConvenienceLogin(result.customToken, 'biometric');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível entrar com biometria.');
+    } finally { setIsLoading(false); }
+  };
+
+  const cancelWatchLogin = () => {
+    if (watchPollTimer.current) clearTimeout(watchPollTimer.current);
+    watchPollTimer.current = null;
+    setWatchCode(''); setWatchSecret(''); setWatchFeedback(''); setMode('login');
+  };
+
+  const startWatchLogin = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const { code, secret } = await requestFirebaseAccess('watch-login-create');
+      setWatchCode(code); setWatchSecret(secret); setMode('watch_login');
+      setWatchFeedback('No celular, abra Perfil → Aprovar login no relógio e informe este código.');
+      const poll = async () => {
+        try {
+          const result = await requestFirebaseAccess('watch-login-poll', { code, secret });
+          if (result.status === 'approved' && result.customToken) {
+            await finishConvenienceLogin(result.customToken, 'password');
+            return;
+          }
+          if (result.status === 'expired') { setWatchFeedback('O código expirou. Inicie novamente.'); return; }
+          watchPollTimer.current = setTimeout(poll, 2000);
+        } catch (cause) {
+          setWatchFeedback(cause instanceof Error ? cause.message : 'Falha ao verificar a aprovação.');
+        }
+      };
+      watchPollTimer.current = setTimeout(poll, 1500);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o login pelo celular.');
+    } finally { setIsLoading(false); }
+  };
+
+  useEffect(() => () => { if (watchPollTimer.current) clearTimeout(watchPollTimer.current); }, []);
 
   const handleRequestRegister = async () => {
     if (!isOnline) {
@@ -720,23 +707,25 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       const finalPin = generateUserPin();
       
       const auth = await getAuthInstance();
-      if (auth && storedPassword) {
-        try {
-          await createUserWithEmailAndPassword(auth, cleanEmail, storedPassword);
-        } catch (e: any) {
-          if (e.code === 'auth/email-already-in-use') {
-            try {
-              await signInWithEmailAndPassword(auth, cleanEmail, storedPassword);
-            } catch (loginErr: any) {
-              throw new Error("Este e-mail já está em uso e a senha fornecida está incorreta.");
-            }
-          } else {
-            if (e.message?.includes('signup-are-blocked') || e.code === 'auth/operation-not-allowed') {
-              throw new Error(`O cadastro de novos usuários está temporariamente desativado. (Erro: ${e.code})`);
-            }
-            throw new Error(`${e.message} (Código: ${e.code})`);
+      if (!auth || !storedPassword) throw new Error("Não foi possível conectar ao Firebase Authentication. Entre novamente para concluir o cadastro.");
+      try {
+        await createUserWithEmailAndPassword(auth, cleanEmail, storedPassword);
+      } catch (e: any) {
+        if (e.code === 'auth/email-already-in-use') {
+          try {
+            await signInWithEmailAndPassword(auth, cleanEmail, storedPassword);
+          } catch {
+            throw new Error("Este e-mail já está em uso e a senha fornecida está incorreta.");
           }
+        } else {
+          if (e.message?.includes('signup-are-blocked') || e.code === 'auth/operation-not-allowed') {
+            throw new Error(`O cadastro de novos usuários está temporariamente desativado. (Erro: ${e.code})`);
+          }
+          throw new Error(`${e.message} (Código: ${e.code})`);
         }
+      }
+      if (auth.currentUser?.email?.trim().toLowerCase() !== cleanEmail) {
+        throw new Error("Não foi possível confirmar a sessão desta conta pelo Firebase Authentication.");
       }
 
       const newProfile: UserProfile = {
@@ -745,7 +734,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
         email: cleanEmail,
         phone: '', 
         pin: finalPin,
-        authMethod: 'password',
         isProfileComplete: true,
         emailVerified: true,
         referredByPin: referralPin.toUpperCase().trim()
@@ -798,9 +786,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
         throw new Error("E-mail não localizado no sistema.");
       }
       
-      const userPin = userData?.pin || '';
       const userName = userData?.nickname || userData?.name || "Jogador";
-      const userAuthMethod = userData?.authMethod || 'pin';
       const userUid = userData?.uid || cleanEmail;
 
       const currentOrigin = getPublicAuthOrigin();
@@ -812,10 +798,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
 
       let generatedResetLink: string | undefined = undefined;
 
-      // Tenta gerar link de redefinição de senha para TODOS os usuários,
-      // incluindo os antigos que usavam PIN. Isso permite que migrem para senha.
-      // Se o Firebase Auth não tiver conta para o e-mail (usuários muito antigos),
-      // a API retornará erro e cairemos no fallback de exibir o PIN.
+      // A recuperação é sempre feita pelo Firebase Authentication.
       setStatusText('Gerando link de redefinição...');
       let resetLinkApiError: string | null = null;
       try {
@@ -849,10 +832,11 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
         console.warn("Erro ao chamar API de reset:", err);
       }
 
-      // Usuários com senha DEVEM receber o link — sem ele, o e-mail seria inútil.
-      // Usuários antigos de PIN têm o PIN como fallback seguro.
-      if (resetLinkApiError && userAuthMethod === 'password') {
+      if (resetLinkApiError) {
         throw new Error(`Erro ao preparar o e-mail de redefinição: ${resetLinkApiError}`);
+      }
+      if (!generatedResetLink) {
+        throw new Error('O Firebase não retornou um link para redefinir a senha. Solicite a recuperação novamente.');
       }
 
       setStatusText('Enviando dados de acesso...');
@@ -860,168 +844,17 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       const emailSent = await emailService.sendEmail('recovery', {
         to_name: userName,
         email: cleanEmail,
-        pin_code: userPin || undefined,
         reset_link: generatedResetLink,
-        app_access_link: currentOrigin,
       });
 
       if (!emailSent) {
         throw new Error("Não foi possível enviar o e-mail de recuperação.");
       }
 
-      if (userPin && userAuthMethod === 'pin') {
-        setRecoveryInfo({
-          type: 'pin',
-          value: userPin,
-          userName,
-          userEmail: cleanEmail,
-          userUid
-        });
-      }
-
       setMode('recovery_sent');
       setShowRecoveryInfoModal(true);
     } catch (e: any) {
       setError(e.message || "Erro ao recuperar seu acesso.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleStartWatchLogin = async () => {
-    const db = await getDb();
-    if (!db) {
-      setError('Não foi possível conectar ao Firebase para criar o código. Verifique a conexão e tente novamente.');
-      return;
-    }
-    const code = generateWatchCode();
-    setWatchCode('');
-    setWatchStatus('idle');
-    watchCompletionRef.current = false;
-    setMode('watch_login');
-    setError(null);
-
-    const expiresAt = Date.now() + 15 * 60 * 1000; // 15 min
-    try {
-      // Só exibe o código depois que o Firestore confirmar a criação do token.
-      await createWatchLoginToken(db, code, expiresAt);
-    } catch (error) {
-      console.error('[WatchLogin] Não foi possível criar o token:', error);
-      setMode('login');
-      setError('Não foi possível criar o código de acesso. Verifique a conexão e tente novamente.');
-      return;
-    }
-    setWatchCode(code);
-    setWatchStatus('waiting');
-
-    // Expira automaticamente no cliente após 15 min
-    const expireTimer = setTimeout(() => {
-      setWatchStatus('expired');
-      watchUnsubRef.current?.();
-    }, 15 * 60 * 1000);
-
-    // Listener: aguarda celular aprovar
-    const unsub = await subscribeWatchLoginToken(db, code, async (data) => {
-      if (!data) return;
-      if (data.status === 'approved' && data.email && data.pin && !watchCompletionRef.current) {
-        watchCompletionRef.current = true;
-        clearTimeout(expireTimer);
-        watchUnsubRef.current?.();
-        try {
-          const approvedEmail = data.email.trim().toLowerCase();
-          const approvedPin = data.pin.trim().toUpperCase();
-          // O perfil enviado pelo celular é a identidade aprovada. Confirme também
-          // o documento consultado antes de persistir qualquer sessão no relógio.
-          const profile = await fetchUserProfile(db, approvedEmail);
-          if (!profile || profile.email?.trim().toLowerCase() !== approvedEmail || profile.pin?.trim().toUpperCase() !== approvedPin) {
-            throw new Error('A conta aprovada no celular não corresponde ao perfil encontrado. Gere um novo código e tente novamente.');
-          }
-          await deleteWatchLoginToken(db, code); // token de uso único
-          saveWatchLoginCache({
-            email: approvedEmail,
-            pin: approvedPin,
-            rememberMe: data.rememberMe,
-            profile,
-          });
-          setWatchStatus('approved');
-          onAuthSuccess(profile as UserProfile, true);
-        } catch (error) {
-          watchCompletionRef.current = false;
-          setError(error instanceof Error ? error.message : 'Não foi possível validar a conta aprovada.');
-          setWatchStatus('idle');
-          setMode('login');
-        }
-      }
-      if (data.status === 'expired' || (data.expiresAt && Date.now() > data.expiresAt)) {
-        clearTimeout(expireTimer);
-        setWatchStatus('expired');
-        watchUnsubRef.current?.();
-      }
-    });
-
-    watchUnsubRef.current = () => { unsub(); clearTimeout(expireTimer); };
-  };
-
-  const handleCancelWatchLogin = async () => {
-    watchUnsubRef.current?.();
-    setWatchStatus('idle');
-    setWatchCode('');
-    setMode('login');
-    // Limpa token pendente
-    const db = await getDb();
-    if (db && watchCode) deleteWatchLoginToken(db, watchCode).catch(() => {});
-  };
-
-  const handlePasskeyLogin = async () => {
-    if (!globalThis.PublicKeyCredential) {
-      setError("Seu navegador não suporta biometria.");
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-    setStatusText('Validando biometria...');
-
-    try {
-      const challenge = new Uint8Array(32);
-      globalThis.crypto.getRandomValues(challenge);
-
-      const options: any = {
-        challenge,
-        rpId: globalThis.location.hostname,
-        userVerification: "required",
-        timeout: 60000,
-      };
-
-      const assertion = await navigator.credentials.get({
-        publicKey: options,
-      }) as any;
-
-      if (assertion) {
-        const rawId = btoa(String.fromCharCode(...new Uint8Array(assertion.rawId)));
-        
-        const db = await getDb();
-        if (!db) throw new Error("Erro de conexão.");
-        
-        const userData = await findUserProfileByPasskeyCredentialId(db, rawId);
-        
-        if (!userData) {
-          throw new Error("Biometria não reconhecida ou não cadastrada.");
-        }
-        
-        const enriched = { ...userData, isAdmin: userData.isAdmin === true };
-        setSessionLoginMethod('biometric');
-        onAuthSuccess(enriched as UserProfile, rememberMe);
-      }
-    } catch (err: any) {
-      console.error(err);
-      if (err.name === 'NotAllowedError') {
-        setError("Autenticação cancelada pelo usuário.");
-      } else if (err.message === "Biometria não reconhecida ou não cadastrada.") {
-        setError("Biometria não reconhecida ou não cadastrada.");
-      } else {
-        setError("Falha na autenticação biométrica.");
-      }
     } finally {
       setIsLoading(false);
     }
@@ -1046,29 +879,12 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
         throw new Error('Link de recuperacao incompleto.');
       }
       // Confirma a nova senha no Firebase Authentication
-      const confirmedEmail = await verifyPasswordResetCode(auth, oobCode);
+      await verifyPasswordResetCode(auth, oobCode);
       await confirmPasswordReset(auth, oobCode, password);
 
-      // Atualiza o authMethod no Firestore para garantir que o usuário
-      // (inclusive antigos usuários de PIN) passe a logar com senha.
-      try {
-        const db = await getDb();
-        if (db && confirmedEmail) {
-          const profile = await fetchUserProfile(db, confirmedEmail);
-          if (profile) {
-            await saveUserProfile(db, confirmedEmail, { ...profile, authMethod: 'password' }, { merge: true });
-          }
-        }
-      } catch (firestoreErr) {
-        // Não bloqueia o fluxo — a senha já foi redefinida com sucesso no Firebase Auth.
-        console.warn('Não foi possível atualizar authMethod no Firestore:', firestoreErr);
-      }
-
       setMode('login');
-      setAuthMethod('password');
       setError(null);
       setPassword('');
-      setPin('');
       setOobCode('');
       setStatusText('');
       clearAuthUrlParams();
@@ -1109,6 +925,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
       const user = result.user;
       
       if (user && user.email) {
+        setSessionLoginMethod('google');
         const cleanEmail = user.email.toLowerCase().trim();
         const userData = await fetchUserProfileFromServer(db, cleanEmail)
           .catch(() => fetchUserProfile(db, cleanEmail));
@@ -1124,7 +941,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
             email: cleanEmail,
             phone: '', 
             pin: finalPin,
-            authMethod: 'password',
             isProfileComplete: true,
             emailVerified: true,
             referredByPin: referralPin.toUpperCase().trim()
@@ -1301,23 +1117,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
           </div>
         )}
 
-        {mode === 'login' && isWatchDevice() && (
-          <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-3xl p-4 text-center space-y-2 mb-1 animate-in fade-in">
-            <span className="text-[10px] font-black text-blue-900 uppercase tracking-widest block">Recomendado para Relógio</span>
-            <button
-              type="button"
-              onClick={handleStartWatchLogin}
-              disabled={isLoading}
-              className="w-full py-3.5 rounded-2xl font-black bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              📱 Entrar via celular
-            </button>
-            <p className="text-[11px] font-bold text-blue-600 leading-tight">
-              Evite digitar no relógio: gere o código aqui e aprove no celular.
-            </p>
-          </div>
-        )}
-
         {(mode === 'login' || mode === 'register') && (
           <div className="space-y-2 animate-in fade-in duration-500">
             <div className="flex items-center gap-2 ml-1">
@@ -1444,12 +1243,10 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
 
         {mode === 'login' && (
           <div className="space-y-4">
-            {authMethod === 'password' ? (
-              <div className="space-y-2 animate-in slide-in-from-top-2 duration-500">
+            <div className="space-y-2 animate-in slide-in-from-top-2 duration-500">
                 <div className="flex items-center gap-2 ml-1">
                   <Lock size={16} className="text-blue-600" />
                   <label className="text-[13px] font-bold text-black leading-tight">Senha de acesso</label>
-                  {isCheckingAuthMethod && <Loader2 size={12} className="text-slate-400 animate-spin ml-1" />}
                 </div>
                 <Input 
                   type={showPassword ? "text" : "password"} 
@@ -1459,25 +1256,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
                   rightAction={<button onClick={() => setShowPassword(!showPassword)} className="p-3 text-slate-400">{showPassword ? <EyeOff size={20} /> : <Eye size={20} />}</button>}
                 />
                 <button onClick={handleForgotPassword} className="w-full text-right text-[11px] font-black text-brand-500">Esqueci minha senha</button>
-              </div>
-            ) : (
-              <div className="space-y-2 animate-in slide-in-from-top-2 duration-500">
-                <div className="flex items-center gap-2 ml-1">
-                  <Hash size={16} className="text-blue-600" />
-                  <label className="text-[13px] font-bold text-black leading-tight">Pin de acesso</label>
-                  {isCheckingAuthMethod && <Loader2 size={12} className="text-slate-400 animate-spin ml-1" />}
-                </div>
-                <Input 
-                  placeholder="•••••" 
-                  type={!showPin ? "password" : "text"} 
-                  value={pin} 
-                  onChange={e => setPin(e.target.value.toUpperCase().trim())} 
-                  rightAction={<button onClick={() => setShowPin(!showPin)} className={`p-3 transition-colors ${showPin ? 'text-emerald-500' : 'text-red-500'}`}>{showPin ? <Eye size={20} /> : <EyeOff size={20} />}</button>} 
-                  className="text-center font-black text-3xl tracking-[0.4em] h-16 rounded-4xl" 
-                />
-                <button onClick={handleForgotPassword} className="w-full text-right text-[11px] font-black text-brand-500">Esqueci meu pin</button>
-              </div>
-            )}
+            </div>
           </div>
         )}
 
@@ -1503,8 +1282,8 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
              <div className="w-20 h-20 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mb-6 shadow-inner">
                 <MailCheck size={40} strokeWidth={3} />
              </div>
-             <p className="text-lg font-black text-black tracking-tight text-center">{authMethod === 'password' ? 'E-mail de redefinição enviado!' : 'E-mail de recuperação enviado!'}</p>
-             <p className="text-xs font-bold text-slate-500 mt-2 text-center">{authMethod === 'password' ? 'Siga as instruções no e-mail para criar uma nova senha.' : 'Verifique sua caixa de entrada para recuperar o acesso.'}</p>
+             <p className="text-lg font-black text-black tracking-tight text-center">E-mail de redefinição enviado!</p>
+             <p className="text-xs font-bold text-slate-500 mt-2 text-center">Siga as instruções no e-mail para criar uma nova senha.</p>
           </div>
         )}
 
@@ -1515,6 +1294,16 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
              </div>
              <p className="text-lg font-black text-black tracking-tight">E-mail validado com sucesso!</p>
              <p className="text-xs font-bold text-slate-500 mt-2">Redirecionando para o placar...</p>
+          </div>
+        )}
+
+        {mode === 'watch_login' && (
+          <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-4 rounded-[2rem] border border-sky-100 bg-sky-50 p-6 text-center">
+            <Watch size={34} className="text-sky-600" />
+            <p className="text-sm font-black text-slate-800">Aprove este relógio pelo celular</p>
+            <div className="rounded-2xl bg-white px-6 py-3 text-3xl font-black tracking-[0.25em] text-slate-900">{watchCode}</div>
+            <p className="text-xs font-semibold text-slate-600">{watchFeedback}</p>
+            <button onClick={cancelWatchLogin} className="text-xs font-black text-slate-500 underline">Cancelar</button>
           </div>
         )}
 
@@ -1563,16 +1352,6 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
               <div className="h-[1px] flex-1 bg-slate-100" />
             </div>
 
-            {globalThis.PublicKeyCredential && !isWatchDevice() && (
-              <button 
-                onClick={handlePasskeyLogin}
-                disabled={isLoading}
-                className="w-full py-4 rounded-3xl font-black border-2 border-blue-50 text-blue-600 flex items-center justify-center gap-3 active:scale-95 transition-all bg-blue-50/30"
-              >
-                <Fingerprint size={20} /> Entrar com biometria
-              </button>
-            )}
-
             <button 
               onClick={handleGoogleLogin}
               disabled={isLoading}
@@ -1581,78 +1360,16 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
               <img src="https://www.google.com/favicon.ico" className="w-5 h-5" alt="" /> Entrar com google
             </button>
 
+            <button onClick={handlePasskeyLogin} disabled={isLoading} className="w-full py-4 rounded-3xl font-black border border-violet-100 text-violet-700 flex items-center justify-center gap-3 active:scale-95 transition-all bg-violet-50/60 disabled:opacity-50">
+              <Fingerprint size={20} /> Entrar com biometria
+            </button>
+
             {isWatchDevice() && (
-              <button
-                onClick={handleStartWatchLogin}
-                disabled={isLoading}
-                className="w-full py-4 rounded-3xl font-black border-2 border-blue-200 text-blue-700 flex items-center justify-center gap-3 active:scale-95 transition-all bg-blue-50"
-              >
-                📱 Entrar via celular
+              <button onClick={startWatchLogin} disabled={isLoading} className="w-full py-4 rounded-3xl font-black border border-sky-100 text-sky-700 flex items-center justify-center gap-3 active:scale-95 transition-all bg-sky-50/60 disabled:opacity-50">
+                <Watch size={20} /> Entrar pelo celular
               </button>
             )}
-          </div>
-        )}
 
-        {mode === 'watch_login' && (
-          <div className="space-y-6 animate-in fade-in duration-500">
-            <div className="text-center">
-              <h2 className="text-2xl font-black text-black tracking-tight">Entrar via celular</h2>
-              <p className="text-slate-500 font-bold text-sm mt-1">
-                {watchStatus === 'expired' ? 'Código expirado' : 'Abra o app no celular e digite o código'}
-              </p>
-            </div>
-
-            {watchStatus === 'idle' && (
-              <div className="flex items-center justify-center gap-3 py-8">
-                <Loader2 size={18} className="animate-spin text-blue-500" />
-                <span className="text-sm font-bold text-slate-500">Criando código seguro...</span>
-              </div>
-            )}
-
-            {watchStatus === 'waiting' && (
-              <div className="flex flex-col items-center gap-6">
-                <div className="w-full bg-blue-50 border-2 border-blue-200 rounded-3xl p-8 flex flex-col items-center gap-3">
-                  <span className="text-6xl font-black tracking-[0.15em] text-blue-700">{watchCode}</span>
-                  <span className="text-xs font-bold text-blue-400">válido por 15 minutos</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Loader2 size={18} className="animate-spin text-blue-500" />
-                  <span className="text-sm font-bold text-slate-500">Aguardando aprovação no celular...</span>
-                </div>
-              </div>
-            )}
-
-            {watchStatus === 'approved' && (
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-16 h-16 bg-green-50 rounded-full flex items-center justify-center">
-                  <CheckCircle2 size={36} className="text-green-500" />
-                </div>
-                <p className="text-sm font-bold text-green-600">Aprovado! Entrando...</p>
-              </div>
-            )}
-
-            {watchStatus === 'expired' && (
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center">
-                  <AlertCircle size={36} className="text-red-400" />
-                </div>
-                <button
-                  onClick={handleStartWatchLogin}
-                  className="w-full py-4 rounded-3xl font-black bg-blue-600 text-white flex items-center justify-center gap-2 active:scale-95"
-                >
-                  <RotateCw size={18} /> Gerar novo código
-                </button>
-              </div>
-            )}
-
-            {watchStatus !== 'approved' && (
-              <button
-                onClick={handleCancelWatchLogin}
-                className="w-full py-4 rounded-3xl font-black border-2 border-slate-200 text-slate-500 flex items-center justify-center gap-2 active:scale-95"
-              >
-                <ArrowLeft size={18} /> Voltar
-              </button>
-            )}
           </div>
         )}
 
@@ -1739,7 +1456,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
               </>
             )}
           </div>
-        ) : (mode !== 'verifying' && mode !== 'recovery_sent' && mode !== 'watch_login') ? (
+        ) : (mode !== 'verifying' && mode !== 'recovery_sent') ? (
           <Button 
             onClick={() => setMode('login')} 
             variant="secondary" 
@@ -1773,26 +1490,11 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
 
               <div className="w-full p-4 bg-slate-50 rounded-3xl border border-slate-100 flex flex-col items-center gap-3">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                  {recoveryInfo.type === 'link' ? 'Status do envio' : 'Seu pin de acesso'}
+                  Status do envio
                 </p>
                 <div className="w-full bg-white p-3 rounded-2xl border border-slate-200 text-center">
-                  {recoveryInfo.type === 'link' ? (
-                    <span className="text-sm font-black text-emerald-600">Link enviado com sucesso</span>
-                  ) : (
-                    <code className="text-sm font-black text-blue-600 break-all">{recoveryInfo.value}</code>
-                  )}
+                  <span className="text-sm font-black text-emerald-600">Link enviado com sucesso</span>
                 </div>
-                {recoveryInfo.type === 'pin' && (
-                  <button 
-                    onClick={async () => {
-                      await copyToClipboard(recoveryInfo.value);
-                      alert("Copiado para a área de transferência!");
-                    }}
-                    className="flex items-center gap-2 text-[11px] font-black text-blue-600 hover:text-blue-700 transition-colors"
-                  >
-                    <SearchCheck size={14} /> Copiar informação
-                  </button>
-                )}
               </div>
 
               <Button onClick={() => setShowRecoveryInfoModal(false)} className="w-full py-4 rounded-3xl font-black shadow-lg">

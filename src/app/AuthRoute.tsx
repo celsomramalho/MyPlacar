@@ -1,8 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { AuthScreen } from '@modules/auth';
 import { useGame } from '@modules/game';
 import { useUI } from '@modules/ui';
 import { checkForServiceWorkerUpdate } from '@pwa/registerServiceWorker';
+import { getAuthInstance } from '@infra/firebase/authClient';
+import type { UserProfile } from '@modules/auth/types';
 
 interface AuthRouteProps {
   appUrl: string;
@@ -26,22 +28,29 @@ export function AuthRoute({
     try { return localStorage.getItem('myPlacarPendingReferralPin') || ''; } catch { return ''; }
   }, []);
 
+  const completeFirebaseLogin = useCallback((profile: UserProfile, stayConnected: boolean) => {
+    const authUser = getAuthInstance()?.currentUser;
+    const firebaseEmail = authUser?.email?.trim().toLowerCase();
+    if (!firebaseEmail || firebaseEmail !== profile.email?.trim().toLowerCase()) {
+      console.warn('A sessão do app não foi aberta: falta uma sessão Firebase Auth correspondente.');
+      return;
+    }
+    setIsOfflineMode(false);
+    if (stayConnected) {
+      try {
+        localStorage.setItem('myPlacarUserProfile', JSON.stringify(profile));
+        localStorage.setItem('myPlacarSavedEmail', profile.email);
+      } catch {}
+    }
+    setUserProfile(profile);
+    setCurrentScreen('home');
+    void checkForServiceWorkerUpdate(true);
+  }, [setIsOfflineMode, setUserProfile, setCurrentScreen]);
+
   return (
     <AuthScreen
       appUrl={appUrl}
-      onAuthSuccess={(p, s) => {
-        setIsOfflineMode(false);
-        if (s) {
-          try {
-            localStorage.setItem('myPlacarUserProfile', JSON.stringify(p));
-            localStorage.setItem('myPlacarSavedPin', p.pin);
-            localStorage.setItem('myPlacarSavedEmail', p.email);
-          } catch {}
-        }
-        setUserProfile(p);
-        setCurrentScreen('home');
-        void checkForServiceWorkerUpdate(true);
-      }}
+      onAuthSuccess={completeFirebaseLogin}
       onCheckUpdate={() => handleCheckUpdate(true).then(v => v ?? false)}
       setIsUpdatingVersion={setIsUpdatingVersion}
       initialReferralPin={initialReferralPin}

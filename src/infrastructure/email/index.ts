@@ -34,12 +34,12 @@ const buildWelcomeEmail = (params: {
   pin_code: string;
   app_access_link: string;
 }): { subject: string; html: string; text: string } => ({
-  subject: 'Seu PIN de acesso - MyPlacar',
+  subject: 'Bem-vindo ao MyPlacar',
   html: `
     <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;background:#fff">
       <img src="https://myplacar.app.br/logo192.png" width="48" alt="MyPlacar" style="margin-bottom:24px"/>
       <h2 style="color:#1e3a5f;margin:0 0 8px">Bem-vindo, ${params.to_name}! 🎾</h2>
-      <p style="color:#444;margin:0 0 24px">Seu cadastro foi confirmado. Guarde seu PIN de acesso:</p>
+      <p style="color:#444;margin:0 0 24px">Seu cadastro foi confirmado. Este é seu identificador de atleta no MyPlacar:</p>
       <div style="background:#f4f7fb;border-radius:12px;padding:20px;text-align:center;margin-bottom:24px">
         <span style="font-size:36px;font-weight:900;letter-spacing:10px;color:#1e3a5f">${params.pin_code}</span>
         <p style="color:#888;margin:8px 0 0;font-size:13px">Seu identificador único no MyPlacar</p>
@@ -48,22 +48,18 @@ const buildWelcomeEmail = (params: {
          style="display:block;background:#2563eb;color:#fff;text-decoration:none;border-radius:10px;padding:14px;text-align:center;font-weight:700;font-size:16px;margin-bottom:24px">
         Acessar o MyPlacar
       </a>
-      <p style="color:#aaa;font-size:12px;margin:0">Este PIN é pessoal e intransferível. Não compartilhe com ninguém.</p>
+      <p style="color:#aaa;font-size:12px;margin:0">Use seu email e senha ou sua conta Google para entrar. O PIN serve apenas para identificação e compartilhamento do perfil esportivo.</p>
     </div>
   `,
-  text: `Bem-vindo, ${params.to_name}!\n\nSeu PIN de acesso: ${params.pin_code}\n\nAcesse: ${params.app_access_link}`,
+  text: `Bem-vindo, ${params.to_name}!\n\nSeu identificador de atleta no MyPlacar: ${params.pin_code}\nEntre usando seu email e senha ou sua conta Google.\n\nAcesse: ${params.app_access_link}`,
 });
 
 const buildRecoveryEmail = (params: {
   to_name: string;
-  pin_code?: string;
-  reset_link?: string;
-  app_access_link: string;
-}): { subject: string; html: string; text: string } => {
-  if (params.reset_link) {
-    return {
-      subject: 'Redefinição de senha - MyPlacar',
-      html: `
+  reset_link: string;
+}): { subject: string; html: string; text: string } => ({
+  subject: 'Redefinição de senha - MyPlacar',
+  html: `
         <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;background:#fff">
           <img src="https://myplacar.app.br/logo192.png" width="48" alt="MyPlacar" style="margin-bottom:24px"/>
           <h2 style="color:#1e3a5f;margin:0 0 8px">Olá, ${params.to_name}!</h2>
@@ -76,29 +72,8 @@ const buildRecoveryEmail = (params: {
           <p style="color:#aaa;font-size:12px;margin:0">Se você não solicitou isso, ignore este e-mail — sua senha permanece a mesma.</p>
         </div>
       `,
-      text: `Olá, ${params.to_name}!\n\nLink para redefinir sua senha:\n${params.reset_link}\n\nExpira em 1 hora.`,
-    };
-  }
-  return {
-    subject: 'Recuperação de acesso - MyPlacar',
-    html: `
-      <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;background:#fff">
-        <img src="https://myplacar.app.br/logo192.png" width="48" alt="MyPlacar" style="margin-bottom:24px"/>
-        <h2 style="color:#1e3a5f;margin:0 0 8px">Olá, ${params.to_name}!</h2>
-        <p style="color:#444;margin:0 0 24px">Seu PIN de acesso ao MyPlacar:</p>
-        <div style="background:#f4f7fb;border-radius:12px;padding:20px;text-align:center;margin-bottom:24px">
-          <span style="font-size:36px;font-weight:900;letter-spacing:10px;color:#1e3a5f">${params.pin_code}</span>
-        </div>
-        <a href="${params.app_access_link}"
-           style="display:block;background:#2563eb;color:#fff;text-decoration:none;border-radius:10px;padding:14px;text-align:center;font-weight:700;font-size:16px;margin-bottom:24px">
-          Acessar o MyPlacar
-        </a>
-        <p style="color:#aaa;font-size:12px;margin:0">Se você não solicitou isso, ignore este e-mail.</p>
-      </div>
-    `,
-    text: `Olá, ${params.to_name}!\n\nSeu PIN de acesso: ${params.pin_code}\n\nAcesse: ${params.app_access_link}`,
-  };
-};
+  text: `Olá, ${params.to_name}!\n\nLink para redefinir sua senha:\n${params.reset_link}\n\nExpira em 1 hora.`,
+});
 
 const buildAnnouncementEmail = (params: {
   to_name: string;
@@ -145,9 +120,7 @@ type TemplateParams = {
   recovery: {
     to_name: string;
     email: string;
-    pin_code?: string;
-    reset_link?: string;
-    app_access_link: string;
+    reset_link: string;
   };
   announcement: {
     to_name: string;

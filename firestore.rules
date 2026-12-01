@@ -135,23 +135,17 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ─── Regras para Login Rápido do Relógio ─────────────────────────────────────
-    match /watch_tokens/{tokenId} {
-      // Permite ler um token individual (get), mas proíbe listar todos (list) por segurança
-      allow get: if true;
-      allow list: if false;
+    // Credenciais e desafios são acessados somente pela API com Firebase Admin.
+    match /auth_challenges/{challengeId} {
+      allow read, write: if false;
+    }
 
-      // Permite criar um novo token, desde que inicie com status 'pending'
-      allow create: if request.resource.data.status == 'pending';
+    match /auth_passkeys/{credentialId} {
+      allow read, write: if false;
+    }
 
-      // Permite atualizar:
-      // Apenas se o token original estiver pendente e não tiver expirado, e se o novo status for 'approved'
-      allow update: if resource.data.status == 'pending' &&
-                       request.resource.data.status == 'approved' &&
-                       resource.data.expiresAt > request.time.toMillis();
-
-      // Permite exclusão (limpeza do token após o login concluído)
-      allow delete: if true;
+    match /watch_login_codes/{code} {
+      allow read, write: if false;
     }
 	
 		
