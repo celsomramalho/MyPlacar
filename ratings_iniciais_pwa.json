@@ -1,0 +1,14 @@
+{
+  "initialMu": 25,
+  "initialSigma": 8.333,
+  "beta": 8.333,
+  "tau": 0.083,
+  "weakPartnerPenalty": 0.15,
+  "simulations": 1000,
+  "winningScoreWeights": {
+    "4": 64,
+    "5": 39,
+    "6": 19,
+    "7": 4
+  }
+}

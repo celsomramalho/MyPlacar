@@ -20,6 +20,7 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trophy,
   X,
   Download,
@@ -43,6 +44,7 @@ import {
   type TechnicalTieBreakOption,
   type TeamFormationMode,
   type TournamentEvent,
+  type Super8PredictorSettings,
   isSimplifiedRegistrationEvent,
   resolveTeamFormationMode,
 } from '@modules/events/types';
@@ -59,6 +61,7 @@ import { SPORT_GROUPS, SPORT_LIST } from '../../../../constants';
 import type { FirebaseAdminSportIcon } from '@infra/firebase/adminIcons';
 import type { EventSportRules } from '@modules/events/types';
 import { getDefaultRulesForSport } from '@modules/events/domain/rules/eventMatchRules';
+import { resolveSharedSuper8PredictorSettings } from '@modules/events/services/super8PredictorSettings';
 import { getDb } from '@infra/firebase';
 import { exportEventActivities, exportEventRegistrationsAndReceipts } from '@modules/events/services/eventRegistrationExports';
 import { saveAdminEvent } from '@infra/firebase/adminEvents';
@@ -74,6 +77,7 @@ import {
 export type EventConfigBlockKey =
   | 'evento'
   | 'configuracoes'
+  | 'motorPreditivo'
   | 'coadministradores'
   | 'gruposCategorias'
   | 'juizes'
@@ -94,6 +98,7 @@ export interface EventBlockMenuItem {
 export const EVENT_CONFIG_BLOCKS: EventBlockMenuItem[] = [
   { key: 'evento', label: 'Evento', icon: Trophy, isAdminOnly: true },
   { key: 'configuracoes', label: 'Configurações', icon: Settings, isAdminOnly: true },
+  { key: 'motorPreditivo', label: 'Motor preditivo', icon: Sparkles, isAdminOnly: true },
   { key: 'coadministradores', label: 'Co-administradores', icon: ShieldCheck, isAdminOnly: true },
   { key: 'gruposCategorias', label: 'Grupos de categorias', icon: Layers, isAdminOnly: true },
   { key: 'valores', label: 'Valores', icon: DollarSign, isAdminOnly: true },
@@ -115,8 +120,55 @@ interface FormBlockProps {
   children: React.ReactNode;
 }
 
-const FormBlock: React.FC<FormBlockProps> = ({ id, title, icon: Icon, isOpen, onToggle, isAdminOnly, children }) => (
-  <div id={id} className="rounded-2xl border border-slate-200 bg-white overflow-hidden scroll-mt-4">
+interface PredictorNumberInputProps {
+  value: number;
+  step: number;
+  min?: number;
+  max?: number;
+  disabled: boolean;
+  className: string;
+  onCommit: (value: number) => void;
+}
+
+const PredictorNumberInput: React.FC<PredictorNumberInputProps> = ({ value, step, min, max, disabled, className, onCommit }) => {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      max={max}
+      value={draft}
+      disabled={disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        const parsed = Number(draft);
+        if (draft.trim() && Number.isFinite(parsed)) onCommit(parsed);
+        else setDraft(String(value));
+      }}
+      className={className}
+    />
+  );
+};
+
+const FormBlock: React.FC<FormBlockProps> = ({ id, title, icon: Icon, isOpen, onToggle, isAdminOnly, children }) => {
+  const blockOrder: Record<string, number> = {
+    'event-block-evento': 1,
+    'event-block-configuracoes': 2,
+    'event-block-motorPreditivo': 3,
+    'event-block-coadministradores': 4,
+    'event-block-gruposCategorias': 5,
+    'event-block-valores': 6,
+    'event-block-informacoes': 7,
+    'event-block-localizacao': 8,
+    'event-block-datas': 9,
+    'event-block-esporte': 10,
+    'event-block-juizes': 11,
+    'event-block-auxiliares': 12,
+  };
+  return (
+  <div id={id} style={{ order: id ? blockOrder[id] : undefined }} className="rounded-2xl border border-slate-200 bg-white overflow-hidden scroll-mt-4">
     <button
       type="button"
       onClick={onToggle}
@@ -142,7 +194,8 @@ const FormBlock: React.FC<FormBlockProps> = ({ id, title, icon: Icon, isOpen, on
       </div>
     )}
   </div>
-);
+  );
+};
 
 interface CategoryGroupsEditorProps {
   groups: string[];
@@ -526,12 +579,25 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
   // Blocos 1 (Evento), 2 (Configurações), Co-administradores, Juízes e Valores são exclusivos do admin global
   const isGlobalAdmin = adminEmail === 'celsomramalho@gmail.com';
   const isAdminOnlyDisabled = !isGlobalAdmin || isReadOnlyRegistration;
+  const predictorSettings = resolveSharedSuper8PredictorSettings(editingEvent.super8PredictorSettings);
+  const updatePredictorSettings = (patch: Partial<Super8PredictorSettings>) => {
+    if (!isGlobalAdmin || isReadOnlyRegistration) return;
+    onChangeEditingEvent({
+      ...editingEvent,
+      super8PredictorSettings: {
+        ...predictorSettings,
+        ...patch,
+        ...(patch.winningScoreWeights && { winningScoreWeights: { ...predictorSettings.winningScoreWeights, ...patch.winningScoreWeights } }),
+      },
+    });
+  };
   const teamFormationMode = resolveTeamFormationMode(editingEvent);
 
   // ── Estado das seções: inicialmente fechados (ou abre apenas o initialBlock) ─
   const [openSections, setOpenSections] = useState({
     evento: initialBlock === 'evento',
     configuracoes: initialBlock === 'configuracoes',
+    motorPreditivo: initialBlock === 'motorPreditivo',
     coadministradores: initialBlock === 'coadministradores',
     gruposCategorias: initialBlock === 'gruposCategorias',
     juizes: initialBlock === 'juizes',
@@ -548,6 +614,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
       setOpenSections({
         evento: initialBlock === 'evento',
         configuracoes: initialBlock === 'configuracoes',
+        motorPreditivo: initialBlock === 'motorPreditivo',
         coadministradores: initialBlock === 'coadministradores',
         gruposCategorias: initialBlock === 'gruposCategorias',
         juizes: initialBlock === 'juizes',
@@ -583,6 +650,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
     setOpenSections({
       evento: false,
       configuracoes: false,
+      motorPreditivo: false,
       coadministradores: false,
       gruposCategorias: false,
       juizes: false,
@@ -680,7 +748,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
 
   // ─────────────────────────────────────────────────────────────────────────────
   return (
-    <div className="bg-slate-50 p-4 rounded-[2.5rem] border border-slate-200 space-y-3 animate-in slide-in-from-top-4">
+    <div className="bg-slate-50 p-4 rounded-[2.5rem] border border-slate-200 flex flex-col gap-3 animate-in slide-in-from-top-4">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-200 pb-3">
         <h4 className="text-sm font-black text-slate-800 tracking-tight">
@@ -881,6 +949,46 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
           disabled={isReadOnlyRegistration}
           onChange={(categoryGroups, categories) => handleProtectedChange({ ...editingEvent, categoryGroups, categories })}
         />
+      </FormBlock>
+
+      <FormBlock
+        id="event-block-motorPreditivo"
+        title="Motor preditivo"
+        icon={Sparkles}
+        isOpen={openSections.motorPreditivo}
+        onToggle={() => toggleSection('motorPreditivo')}
+        isAdminOnly
+      >
+        <div className="space-y-3">
+          <p className="text-xs leading-relaxed text-slate-600">Parâmetros comuns às previsões de Super 8. A penalidade entre parceiros só é usada nas duplas não fixas.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {([
+              ['initialMu', 'Skill inicial (μ)', 0.1],
+              ['initialSigma', 'Incerteza inicial (σ)', 0.001],
+              ['beta', 'β · incerteza de desempenho', 0.001],
+              ['tau', 'τ · variação entre partidas', 0.001],
+              ['simulations', 'Simulações de pódio', 1],
+              ['weakPartnerPenalty', 'Penalidade por diferença entre parceiros', 0.01],
+            ] as const).map(([key, label, step]) => (
+              <label key={key} className="space-y-1">
+                <span className="ml-1 text-[10px] font-black text-slate-500">{label}</span>
+                <PredictorNumberInput step={step} min={key === 'simulations' ? 100 : 0} max={key === 'simulations' ? 20_000 : undefined} value={predictorSettings[key]} disabled={isAdminOnlyDisabled} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 disabled:bg-slate-100 disabled:text-slate-500" onCommit={(value) => updatePredictorSettings({ [key]: value })} />
+              </label>
+            ))}
+          </div>
+          <div className="rounded-2xl border border-sky-100 bg-sky-50/60 p-3">
+            <p className="text-xs font-black text-sky-800">Pesos dos placares vencedores</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">Frequências relativas usadas nas simulações. A soma do jogo permanece 7.</p>
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {([4, 5, 6, 7] as const).map((score) => (
+                <label key={score} className="space-y-1 text-center">
+                  <span className="block text-[10px] font-black text-slate-500">{score} games</span>
+                  <PredictorNumberInput min={0} step={1} value={predictorSettings.winningScoreWeights[score]} disabled={isAdminOnlyDisabled} onCommit={(value) => updatePredictorSettings({ winningScoreWeights: { ...predictorSettings.winningScoreWeights, [score]: value } })} className="h-9 w-full rounded-lg border border-sky-100 bg-white px-2 text-center text-xs font-bold text-slate-700 disabled:bg-slate-100" />
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
       </FormBlock>
 
       {/* ══════════════════════════════════════════════════════════════════════ */}

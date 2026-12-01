@@ -87,7 +87,15 @@ service cloud.firestore {
 
     match /events/{eventPin} {
       allow read: if true;
-      allow write: if isAdmin() || isAuthenticated();
+      allow create: if isAdmin() || (
+        isAuthenticated() &&
+        !request.resource.data.keys().hasAny(['super8PredictorSettings'])
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['super8PredictorSettings'])
+      );
+      allow delete: if isAdmin() || isAuthenticated();
       match /entries/{entryEmail} {
         allow read: if true;
         allow write: if isEmailOwner(entryEmail) || isAdmin() || isAuthenticated();

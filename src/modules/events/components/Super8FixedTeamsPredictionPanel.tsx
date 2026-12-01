@@ -79,6 +79,9 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
       pairsById,
       isSevenGamesFormat,
       seedKey: `${event.pin || event.name}:${category.id}:fixed-teams`,
+      predictorSettings: event.super8PredictorSettings && 'fixed' in event.super8PredictorSettings
+        ? event.super8PredictorSettings.fixed
+        : event.super8PredictorSettings,
     });
   }, [enabled, event, category, teams, matches, pairsById, isSevenGamesFormat]);
 

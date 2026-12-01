@@ -6,19 +6,19 @@ import type {
   TournamentEvent,
   TournamentMatch,
   TournamentPair,
+  Super8PredictorSettings,
 } from '../types';
 import { calculateSuper8PlayerStandings, parseScoresFromMatch } from './matchProgression';
 import { isSuper8Event } from './eventTypeHelpers';
+import { DEFAULT_SUPER8_PREDICTOR_SETTINGS, resolveSuper8PredictorSettings } from './super8PredictorSettings';
 
-export const INITIAL_MU = 25;
-export const INITIAL_SIGMA = 8.333;
-export const BETA = 8.333;
-export const TAU = 0.083;
-const WEAK_PARTNER_PENALTY = 0.15;
-export const SIMULATIONS = 1_000;
+export const INITIAL_MU = DEFAULT_SUPER8_PREDICTOR_SETTINGS.initialMu;
+export const INITIAL_SIGMA = DEFAULT_SUPER8_PREDICTOR_SETTINGS.initialSigma;
+export const BETA = DEFAULT_SUPER8_PREDICTOR_SETTINGS.beta;
+export const TAU = DEFAULT_SUPER8_PREDICTOR_SETTINGS.tau;
+export const SIMULATIONS = DEFAULT_SUPER8_PREDICTOR_SETTINGS.simulations;
 
-// Frequencies in the 126 matches from the nine historical 8-player Super 8s.
-const WINNING_SCORE_COUNTS = [64, 39, 19, 4] as const;
+// Placar do vencedor considerado pelo formato atual, cuja soma é sempre 7.
 const WINNING_SCORES = [4, 5, 6, 7] as const;
 
 interface Rating {
@@ -85,6 +85,7 @@ interface PredictorInput {
   isSevenGamesFormat: boolean;
   seedKey: string;
   runPodiumSimulations?: boolean;
+  predictorSettings?: Partial<Super8PredictorSettings>;
 }
 
 const normalize = (value?: string | number) => String(value ?? '').trim().toLowerCase();
@@ -117,33 +118,35 @@ export const normalCdf = (x: number) => {
 
 export const normalPdf = (x: number) => Math.exp(-(x * x) / 2) / Math.sqrt(2 * Math.PI);
 
-const effectiveStrength = (a: Rating, b: Rating) =>
-  a.mu + b.mu - WEAK_PARTNER_PENALTY * Math.abs(a.mu - b.mu);
+const effectiveStrength = (a: Rating, b: Rating, weakPartnerPenalty: number) =>
+  a.mu + b.mu - weakPartnerPenalty * Math.abs(a.mu - b.mu);
 
 const winProbability = (
   pair1: [string, string],
   pair2: [string, string],
-  ratings: Map<string, Rating>
+  ratings: Map<string, Rating>,
+  settings: Super8PredictorSettings,
 ) => {
   const a = ratings.get(pair1[0])!;
   const b = ratings.get(pair1[1])!;
   const c = ratings.get(pair2[0])!;
   const d = ratings.get(pair2[1])!;
-  const variance = a.sigma ** 2 + b.sigma ** 2 + c.sigma ** 2 + d.sigma ** 2 + 4 * BETA ** 2;
-  return normalCdf((effectiveStrength(a, b) - effectiveStrength(c, d)) / Math.sqrt(variance));
+  const variance = a.sigma ** 2 + b.sigma ** 2 + c.sigma ** 2 + d.sigma ** 2 + 4 * settings.beta ** 2;
+  return normalCdf((effectiveStrength(a, b, settings.weakPartnerPenalty) - effectiveStrength(c, d, settings.weakPartnerPenalty)) / Math.sqrt(variance));
 };
 
 const updateRatings = (
   pair1: [string, string],
   pair2: [string, string],
   winner: 1 | 2,
-  ratings: Map<string, Rating>
+  ratings: Map<string, Rating>,
+  settings: Super8PredictorSettings,
 ) => {
   const allKeys = [...pair1, ...pair2];
   const teamMean = (keys: [string, string]) => keys.reduce((sum, key) => sum + ratings.get(key)!.mu, 0);
   const delta = teamMean(pair1) - teamMean(pair2);
-  const variances = allKeys.map((key) => ratings.get(key)!.sigma ** 2 + TAU ** 2);
-  const teamVariance = variances.reduce((sum, variance) => sum + variance, 0) + 4 * BETA ** 2;
+  const variances = allKeys.map((key) => ratings.get(key)!.sigma ** 2 + settings.tau ** 2);
+  const teamVariance = variances.reduce((sum, variance) => sum + variance, 0) + 4 * settings.beta ** 2;
   const c = Math.sqrt(teamVariance);
   const direction = winner === 1 ? 1 : -1;
   const t = direction * delta / c;
@@ -176,11 +179,21 @@ export const seededRandom = (seedText: string) => {
   };
 };
 
-export const sampleWinnerGames = (random: () => number) => {
-  const value = random() * WINNING_SCORE_COUNTS.reduce((sum, count) => sum + count, 0);
+export const sampleWinnerGames = (
+  random: () => number,
+  predictorSettings?: Partial<Super8PredictorSettings>,
+) => {
+  const settings = resolveSuper8PredictorSettings(predictorSettings);
+  const counts = [
+    settings.winningScoreWeights[4],
+    settings.winningScoreWeights[5],
+    settings.winningScoreWeights[6],
+    settings.winningScoreWeights[7],
+  ];
+  const value = random() * counts.reduce((sum, count) => sum + count, 0);
   let cumulative = 0;
   for (let index = 0; index < WINNING_SCORES.length; index += 1) {
-    cumulative += WINNING_SCORE_COUNTS[index];
+    cumulative += counts[index];
     if (value < cumulative) return WINNING_SCORES[index];
   }
   return 4;
@@ -242,8 +255,10 @@ export const calculateSuper8Prediction = ({
   isSevenGamesFormat,
   seedKey,
   runPodiumSimulations = true,
+  predictorSettings,
 }: PredictorInput): Super8Prediction => {
   if (!isSevenGamesFormat || entries.length !== 8 || matches.length !== 14) return makeIneligibleResult();
+  const settings = resolveSuper8PredictorSettings(predictorSettings);
 
   const entryKeys = entries.map(entryIdentity);
   if (entryKeys.some((key) => !key) || new Set(entryKeys).size !== 8) return makeIneligibleResult();
@@ -293,11 +308,11 @@ export const calculateSuper8Prediction = ({
   }
 
   const ratings = new Map<string, Rating>(
-    entryKeys.map((key) => [key, { mu: INITIAL_MU, sigma: INITIAL_SIGMA }] as const)
+    entryKeys.map((key) => [key, { mu: settings.initialMu, sigma: settings.initialSigma }] as const)
   );
   const completed = matchups.filter((matchup) => matchup.match.status === 'finished');
   for (const matchup of completed) {
-    updateRatings(matchup.keys1, matchup.keys2, scoreWinner(matchup.match), ratings);
+    updateRatings(matchup.keys1, matchup.keys2, scoreWinner(matchup.match), ratings, settings);
   }
 
   const nextRound = matchups.find((matchup) => matchup.match.status !== 'finished')?.round ?? 0;
@@ -308,7 +323,7 @@ export const calculateSuper8Prediction = ({
   const random = seededRandom(seed);
   const podiumCounts = new Map<string, number>(entryKeys.map((key) => [key, 0] as const));
 
-  for (let simulation = 0; runPodiumSimulations && simulation < SIMULATIONS; simulation += 1) {
+  for (let simulation = 0; runPodiumSimulations && simulation < settings.simulations; simulation += 1) {
     const simulatedRatings = new Map<string, Rating>(
       entryKeys.map((key) => [key, { ...ratings.get(key)! }] as const)
     );
@@ -316,12 +331,12 @@ export const calculateSuper8Prediction = ({
 
     for (const matchup of matchups) {
       if (matchup.match.status === 'finished') continue;
-      const chance1 = winProbability(matchup.keys1, matchup.keys2, simulatedRatings);
+      const chance1 = winProbability(matchup.keys1, matchup.keys2, simulatedRatings, settings);
       const winner: 1 | 2 = random() < chance1 ? 1 : 2;
-      const winnerGames = sampleWinnerGames(random);
+      const winnerGames = sampleWinnerGames(random, settings);
       const games1 = winner === 1 ? winnerGames : 7 - winnerGames;
       const games2 = 7 - games1;
-      updateRatings(matchup.keys1, matchup.keys2, winner, simulatedRatings);
+      updateRatings(matchup.keys1, matchup.keys2, winner, simulatedRatings, settings);
       simulatedMatches.push(makeSimulationMatch(matchup, games1, games2, winner));
     }
 
@@ -335,7 +350,7 @@ export const calculateSuper8Prediction = ({
   }
 
   const podiumChanceByEntry = new Map<string, number>();
-  entryKeys.forEach((key) => podiumChanceByEntry.set(key, (podiumCounts.get(key)! / SIMULATIONS) * 100));
+  entryKeys.forEach((key) => podiumChanceByEntry.set(key, (podiumCounts.get(key)! / settings.simulations) * 100));
   const skillByEntry = new Map<string, number>();
   entryKeys.forEach((key) => skillByEntry.set(key, ratings.get(key)!.mu));
 
@@ -344,7 +359,7 @@ export const calculateSuper8Prediction = ({
     const b = ratings.get(matchup.keys1[1])!;
     const c = ratings.get(matchup.keys2[0])!;
     const d = ratings.get(matchup.keys2[1])!;
-    const chance1 = winProbability(matchup.keys1, matchup.keys2, ratings);
+    const chance1 = winProbability(matchup.keys1, matchup.keys2, ratings, settings);
     const actual = parseScoresFromMatch(matchup.match);
     const favoriteChance = Math.max(chance1, 1 - chance1);
     const winnerGames = Math.max(4, Math.min(7, Math.round(favoriteChance * 7)));
@@ -360,8 +375,8 @@ export const calculateSuper8Prediction = ({
       chance2: (1 - chance1) * 100,
       estimatedGames1: favorsPair1 ? winnerGames : 7 - winnerGames,
       estimatedGames2: favorsPair1 ? 7 - winnerGames : winnerGames,
-      effectiveStrength1: effectiveStrength(a, b),
-      effectiveStrength2: effectiveStrength(c, d),
+      effectiveStrength1: effectiveStrength(a, b, settings.weakPartnerPenalty),
+      effectiveStrength2: effectiveStrength(c, d, settings.weakPartnerPenalty),
       skills1: [a.mu, b.mu],
       skills2: [c.mu, d.mu],
     };
@@ -382,6 +397,7 @@ export const calculateSuper8Prediction = ({
         isSevenGamesFormat,
         seedKey: `${seedKey}|review|${round}`,
         runPodiumSimulations: false,
+        predictorSettings: settings,
       });
 
       beforeRoundPrediction.nextMatches.forEach((prediction) => {

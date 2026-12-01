@@ -84,6 +84,9 @@ export const Super8PredictionPanel: React.FC<Props> = ({
       standingsOptions,
       isSevenGamesFormat,
       seedKey: `${event.pin || event.name}:${category.id}`,
+      predictorSettings: event.super8PredictorSettings && 'rotating' in event.super8PredictorSettings
+        ? event.super8PredictorSettings.rotating
+        : event.super8PredictorSettings,
     });
   }, [
     enabled,

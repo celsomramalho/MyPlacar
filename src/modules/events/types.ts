@@ -138,6 +138,26 @@ export interface TournamentConfig {
   isLocked: boolean;
 }
 
+export interface Super8PredictorSettings {
+  initialMu: number;
+  initialSigma: number;
+  beta: number;
+  tau: number;
+  weakPartnerPenalty: number;
+  simulations: number;
+  winningScoreWeights: {
+    4: number;
+    5: number;
+    6: number;
+    7: number;
+  };
+}
+
+export interface Super8PredictorSettingsByFormat {
+  rotating: Super8PredictorSettings;
+  fixed: Super8PredictorSettings;
+}
+
 export type EventStatusOption =
   | 'Em configuração'
   | 'Inscrições abertas'
@@ -393,6 +413,8 @@ export interface TournamentEvent {
   technicalTieBreak?: TechnicalTieBreakOption;
   /** Mapeamento de categoryId -> array de pins/emails dos ganhadores de sorteio manual */
   technicalTieDrawWinners?: Record<string, string[]>;
+  /** Parâmetros usados pelos motores preditivos do Super 8. Eventos antigos usam os padrões atuais do motor. */
+  super8PredictorSettings?: Super8PredictorSettings | Super8PredictorSettingsByFormat;
   /** Número de grupos por chave no Super 8 duplas (padrão 2, ex: A1, A2 por chave) */
   groupsPerBracket?: number;
   categories?: EventCategory[];

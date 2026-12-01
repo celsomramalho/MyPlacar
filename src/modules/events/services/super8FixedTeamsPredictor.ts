@@ -1,18 +1,14 @@
-import type { EventCategory, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
+import type { EventCategory, Super8PredictorSettings, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
 import { calculateBracketStandings } from '../domain/brackets/engine/bracketProgressionEngine';
 import { parseScoresFromMatch } from './matchProgression';
 import {
-  BETA,
-  INITIAL_MU,
-  INITIAL_SIGMA,
-  SIMULATIONS,
-  TAU,
   normalCdf,
   normalPdf,
   sampleWinnerGames,
   seededRandom,
 } from './super8Predictor';
 import { isSuper8Event } from './eventTypeHelpers';
+import { resolveSuper8PredictorSettings } from './super8PredictorSettings';
 
 interface TeamRating {
   mu: number;
@@ -73,18 +69,19 @@ interface FixedTeamPredictorInput {
   isSevenGamesFormat: boolean;
   seedKey: string;
   runPodiumSimulations?: boolean;
+  predictorSettings?: Partial<Super8PredictorSettings>;
 }
 
-const teamWinProbability = (pair1Id: string, pair2Id: string, ratings: Map<string, TeamRating>) => {
+const teamWinProbability = (pair1Id: string, pair2Id: string, ratings: Map<string, TeamRating>, settings: Super8PredictorSettings) => {
   const team1 = ratings.get(pair1Id)!;
   const team2 = ratings.get(pair2Id)!;
-  const variance = team1.sigma ** 2 + team2.sigma ** 2 + 4 * BETA ** 2;
+  const variance = team1.sigma ** 2 + team2.sigma ** 2 + 4 * settings.beta ** 2;
   return normalCdf((team1.mu - team2.mu) / Math.sqrt(variance));
 };
 
 /** Uma dupla fixa é uma unidade competitiva; seu skill inicial equivale à soma dos dois skills individuais. */
-const createTeamRatings = (teams: TournamentPair[]) => new Map<string, TeamRating>(
-  teams.map((team) => [team.id, { mu: INITIAL_MU * 2, sigma: INITIAL_SIGMA * Math.SQRT2 }])
+const createTeamRatings = (teams: TournamentPair[], settings: Super8PredictorSettings) => new Map<string, TeamRating>(
+  teams.map((team) => [team.id, { mu: settings.initialMu * 2, sigma: settings.initialSigma * Math.SQRT2 }])
 );
 
 const updateTeamRatings = (
@@ -92,10 +89,11 @@ const updateTeamRatings = (
   pair2Id: string,
   winner: 1 | 2,
   ratings: Map<string, TeamRating>,
+  settings: Super8PredictorSettings,
 ) => {
   const teams = [ratings.get(pair1Id)!, ratings.get(pair2Id)!];
-  const variances = teams.map((team) => team.sigma ** 2 + TAU ** 2);
-  const teamVariance = variances[0] + variances[1] + 4 * BETA ** 2;
+  const variances = teams.map((team) => team.sigma ** 2 + settings.tau ** 2);
+  const teamVariance = variances[0] + variances[1] + 4 * settings.beta ** 2;
   const c = Math.sqrt(teamVariance);
   const direction = winner === 1 ? 1 : -1;
   const t = direction * (teams[0].mu - teams[1].mu) / c;
@@ -169,8 +167,10 @@ export const calculateSuper8FixedTeamPrediction = ({
   isSevenGamesFormat,
   seedKey,
   runPodiumSimulations = true,
+  predictorSettings,
 }: FixedTeamPredictorInput): Super8FixedTeamPrediction => {
   if (!isSevenGamesFormat || teams.length !== 8 || matches.length !== 28) return ineligibleResult();
+  const settings = resolveSuper8PredictorSettings(predictorSettings);
   const teamIds = teams.map((team) => team.id);
   if (new Set(teamIds).size !== 8 || teamIds.some((id) => !id)) return ineligibleResult();
 
@@ -201,10 +201,10 @@ export const calculateSuper8FixedTeamPrediction = ({
     }
   }
 
-  const ratings = createTeamRatings(teams);
+  const ratings = createTeamRatings(teams, settings);
   const completed = matchups.filter(({ match }) => match.status === 'finished');
   completed.forEach(({ match, pair1, pair2 }) => {
-    updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), ratings);
+    updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), ratings, settings);
   });
 
   const currentRound = matchups.find(({ match }) => match.status !== 'finished')?.round ?? 0;
@@ -213,18 +213,18 @@ export const calculateSuper8FixedTeamPrediction = ({
   const random = seededRandom(seed);
   const podiumCounts = new Map<string, number>(teamIds.map((id) => [id, 0]));
 
-  for (let simulation = 0; runPodiumSimulations && simulation < SIMULATIONS; simulation += 1) {
+  for (let simulation = 0; runPodiumSimulations && simulation < settings.simulations; simulation += 1) {
     const simulatedRatings = new Map<string, TeamRating>(teamIds.map((id) => [id, { ...ratings.get(id)! }]));
     const simulatedMatches = completed.map(({ match }) => match);
 
     for (const matchup of matchups) {
       if (matchup.match.status === 'finished') continue;
-      const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, simulatedRatings);
+      const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, simulatedRatings, settings);
       const winner: 1 | 2 = random() < chance1 ? 1 : 2;
-      const winnerGames = sampleWinnerGames(random);
+      const winnerGames = sampleWinnerGames(random, settings);
       const games1 = winner === 1 ? winnerGames : 7 - winnerGames;
       const games2 = 7 - games1;
-      updateTeamRatings(matchup.pair1.id, matchup.pair2.id, winner, simulatedRatings);
+      updateTeamRatings(matchup.pair1.id, matchup.pair2.id, winner, simulatedRatings, settings);
       simulatedMatches.push(makeSimulationMatch(matchup, games1, games2, winner));
     }
 
@@ -236,12 +236,12 @@ export const calculateSuper8FixedTeamPrediction = ({
   const podiumChanceByTeam = new Map<string, number>();
   const skillByTeam = new Map<string, number>();
   teamIds.forEach((id) => {
-    podiumChanceByTeam.set(id, (podiumCounts.get(id)! / SIMULATIONS) * 100);
+    podiumChanceByTeam.set(id, (podiumCounts.get(id)! / settings.simulations) * 100);
     skillByTeam.set(id, ratings.get(id)!.mu);
   });
 
   const makePrediction = (matchup: TeamMatchup): Super8FixedTeamMatchPrediction => {
-    const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, ratings);
+    const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, ratings, settings);
     const [estimatedGames1, estimatedGames2] = estimateScore(chance1);
     const actual = parseScoresFromMatch(matchup.match);
     return {
@@ -263,13 +263,13 @@ export const calculateSuper8FixedTeamPrediction = ({
   const matchReview: Super8FixedTeamMatchReview[] = [];
   if (completed.length === 28) {
     for (let round = 1; round <= 7; round += 1) {
-      const beforeRoundRatings = createTeamRatings(teams);
+      const beforeRoundRatings = createTeamRatings(teams, settings);
       const earlierMatches = matchups.filter((matchup) => matchup.round < round);
       earlierMatches.forEach(({ match, pair1, pair2 }) => {
-        updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), beforeRoundRatings);
+        updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), beforeRoundRatings, settings);
       });
       matchups.filter((matchup) => matchup.round === round).forEach((matchup) => {
-        const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, beforeRoundRatings);
+        const chance1 = teamWinProbability(matchup.pair1.id, matchup.pair2.id, beforeRoundRatings, settings);
         const [estimatedGames1, estimatedGames2] = estimateScore(chance1);
         const actual = parseScoresFromMatch(matchup.match);
         matchReview.push({
