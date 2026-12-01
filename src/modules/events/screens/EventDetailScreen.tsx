@@ -60,7 +60,7 @@ import {
 } from '@infra/firebase';
 import { addCommunication } from '@infra/firebase/communications';
 
-import type { Firestore } from 'firebase/firestore';
+import { collection, getDocs, query, where, type Firestore } from 'firebase/firestore';
 import { copyToClipboard } from '@shared/utils/clipboard';
 import { CheckInStatusButton } from '@shared/components/CheckInStatusButton';
 import type { ModalConfig } from '@modules/ui/types';
@@ -84,6 +84,8 @@ import { useEventRealtime } from '../domain/realtime/useEventRealtime';
 import { resolveMatchRules } from '../domain/rules/eventMatchRules';
 import { trackSponsorInstagramClick } from '../services/sponsorAnalytics';
 import { calculateSuper8PlayerStandings } from '../services/matchProgression';
+import { calculateSuper8Prediction, canUseSuper8Predictor } from '../services/super8Predictor';
+import { calculateSuper8FixedTeamPrediction, canUseSuper8FixedTeamPredictor } from '../services/super8FixedTeamsPredictor';
 import {
   buildPairsById,
   calculateBracketStandings,
@@ -303,6 +305,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   // Permissões e papéis unificados
   const permissions = useEventPermissions(event, userProfile, entries);
   const {
+    isPrimaryAdmin,
     isReadOnly,
     canManageEvent,
     canSubmitScore,
@@ -386,6 +389,8 @@ export const EventDetailScreen: React.FC<Props> = ({
   const [myHistoryOpen, setMyHistoryOpen] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const [hasSentPremiumPredictionInterest, setHasSentPremiumPredictionInterest] = useState(false);
+  const [isCheckingPremiumPredictionInterest, setIsCheckingPremiumPredictionInterest] = useState(true);
 
   const handleSaveSimplifiedEntry = useCallback(
     async (updated: TournamentEntry, isDraft = false) => {
@@ -1955,17 +1960,118 @@ export const EventDetailScreen: React.FC<Props> = ({
     [isRanking, event.technicalTieBreak, currentCategoryDrawWinners]
   );
   const canViewSuper8Predictions = Boolean(
-    userProfile.planType === 'premium' &&
-    hasCategoryParticipation &&
+    (isPrimaryAdmin || (userProfile.planType === 'premium' && hasCategoryParticipation)) &&
     isSuper8 &&
     isIndividualRanking &&
     activeCategory
   );
-  const showSuper8PredictionPanel = Boolean(isSuper8 && isIndividualRanking && activeCategory);
+  const showSuper8PredictionPanel = canViewSuper8Predictions;
   const canViewSuper8FixedTeamPredictions = Boolean(
-    userProfile.planType === 'premium' && hasCategoryParticipation && isFixedTeamSuper8Category
+    (isPrimaryAdmin || (userProfile.planType === 'premium' && hasCategoryParticipation)) &&
+    isFixedTeamSuper8Category
   );
-  const showSuper8FixedTeamPredictionPanel = Boolean(isFixedTeamSuper8Category && activeCategory);
+  const showSuper8FixedTeamPredictionPanel = canViewSuper8FixedTeamPredictions;
+  const hasCompatibleSuper8PredictionCategory = useMemo(() => {
+    if (!isSuper8) return false;
+    const eventPairs = event.pairs || [];
+    const eventMatches = event.matches || [];
+    const pairsById = Object.fromEntries(buildPairsById(eventPairs));
+
+    return (event.categories || []).some((category) => {
+      const sportId = event.sportId || event.config?.sportType || category.sportId || '';
+      const gamesPerSet = Number(category.gamesPerSet || event.gamesPerSet || event.config?.gamesPerSet || 4);
+      const rules = resolveMatchRules(
+        event.sportRules,
+        undefined,
+        (event.setsCount || event.config?.sets || 1) as 1 | 3 | 5,
+        gamesPerSet,
+        sportId
+      );
+      const isSevenGamesFormat = gamesPerSet === 7 || rules.gamesPerSet === 7;
+      const categoryMatches = getCategoryMatches(eventMatches, eventPairs, category, {
+        includePairCategoryFallback: false,
+      });
+
+      if (isIndividualScoreCategory(category, event) && canUseSuper8Predictor(event, category, isSevenGamesFormat)) {
+        const categoryEntries = getCategoryEntries(entries, category);
+        if (categoryMatches.length === 0 && categoryEntries.length === 8) return true;
+        const standingsOptions: Super8StandingsOptions = {
+          scoringMode: isRanking ? 'rankingPoints' : 'wins',
+          technicalTieBreak: event.technicalTieBreak || 'Rank Compartilhado',
+          drawWinners: category.technicalTieDrawWinners || event.technicalTieDrawWinners?.[category.id] || [],
+        };
+        return calculateSuper8Prediction({
+          entries: categoryEntries,
+          matches: categoryMatches,
+          pairsById,
+          standingsOptions,
+          isSevenGamesFormat,
+          seedKey: `${event.pin}:${category.id}:premium-banner`,
+          runPodiumSimulations: false,
+        }).eligible;
+      }
+
+      if (!isIndividualScoreCategory(category, event) && canUseSuper8FixedTeamPredictor(event, category, isSevenGamesFormat)) {
+        const categoryTeams = getCategoryPairs(eventPairs, category, { includeEntryCategoryFallback: false });
+        if (categoryMatches.length === 0 && categoryTeams.length === 8) return true;
+        return calculateSuper8FixedTeamPrediction({
+          teams: categoryTeams,
+          matches: categoryMatches,
+          pairsById,
+          isSevenGamesFormat,
+          seedKey: `${event.pin}:${category.id}:premium-banner`,
+          runPodiumSimulations: false,
+        }).eligible;
+      }
+
+      return false;
+    });
+  }, [event, entries, isSuper8, isRanking]);
+  const showPremiumPredictionInterestBanner = Boolean(
+    hasCompatibleSuper8PredictionCategory &&
+    userProfile.planType !== 'premium' &&
+    canViewEventDetails
+  );
+  const premiumPredictionInterestAuthorId = userProfile.pin || currentUserEntry?.pin || userProfile.email || currentUserEntry?.email || 'participant';
+
+  React.useEffect(() => {
+    if (!showPremiumPredictionInterestBanner) {
+      setHasSentPremiumPredictionInterest(false);
+      setIsCheckingPremiumPredictionInterest(false);
+      return;
+    }
+
+    const db = getDb();
+    if (!db) {
+      setIsCheckingPremiumPredictionInterest(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingPremiumPredictionInterest(true);
+    getDocs(query(collection(db, 'communications'), where('eventPin', '==', event.pin)))
+      .then((snapshot) => {
+        if (cancelled) return;
+        const normalizedAuthorId = premiumPredictionInterestAuthorId.trim().toLowerCase();
+        const alreadySent = snapshot.docs.some((item) => {
+          const communication = item.data();
+          return communication.notificationType === 'premium_super8_interest' &&
+            String(communication.authorId || '').trim().toLowerCase() === normalizedAuthorId;
+        });
+        setHasSentPremiumPredictionInterest(alreadySent);
+      })
+      .catch((error) => {
+        console.warn('Não foi possível verificar o interesse enviado para o Premium:', error);
+        if (!cancelled) setHasSentPremiumPredictionInterest(false);
+      })
+      .finally(() => {
+        if (!cancelled) setIsCheckingPremiumPredictionInterest(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showPremiumPredictionInterestBanner, event.pin, premiumPredictionInterestAuthorId]);
   const predictionAccessMessage = userProfile.planType !== 'premium'
     ? 'Este recurso é exclusivo para contas Premium. O app não reconheceu o Premium nesta sessão; atualize seu perfil e tente novamente.'
     : !hasCategoryParticipation
@@ -2598,6 +2704,93 @@ export const EventDetailScreen: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {showPremiumPredictionInterestBanner && (
+              <button
+                type="button"
+                disabled={hasSentPremiumPredictionInterest || isCheckingPremiumPredictionInterest}
+                onClick={() => {
+                  if (hasSentPremiumPredictionInterest || isCheckingPremiumPredictionInterest) return;
+                  const requesterName = userProfile.nickname || userProfile.name || currentUserEntry?.nickname || currentUserEntry?.name || 'Participante';
+                  const requesterPin = userProfile.pin || currentUserEntry?.pin || '';
+                  const requesterEmail = userProfile.email || currentUserEntry?.email || '';
+                  setModalConfig({
+                    title: 'Previsões do Super 8 no Premium',
+                    message: 'Ao confirmar, você enviará ao administrador seu interesse em receber mais informações sobre a conta Premium e as previsões rodada a rodada. As previsões são estimativas calculadas com base nas partidas finalizadas e podem não refletir os resultados reais.',
+                    confirmLabel: 'Enviar interesse',
+                    cancelLabel: 'Agora não',
+                    onCancel: () => setModalConfig(null),
+                    onConfirm: async () => {
+                      setModalConfig(null);
+                      const db = getDb();
+                      if (!db) {
+                        setModalConfig({
+                          title: 'Sem conexão',
+                          message: 'Não foi possível enviar seu interesse agora. Tente novamente em instantes.',
+                          variant: 'danger',
+                          onConfirm: () => setModalConfig(null),
+                        });
+                        return;
+                      }
+
+                      try {
+                        await addCommunication(db as Firestore, {
+                          type: 'support',
+                          title: 'Interesse em previsões Premium do Super 8',
+                          content: [
+                            `Evento: ${event.name} (PIN: ${event.pin})`,
+                            `Atleta: ${requesterName}${requesterPin ? ` | PIN: ${requesterPin}` : ''}${requesterEmail ? ` | E-mail: ${requesterEmail}` : ''}`,
+                            'O atleta deseja receber mais informações sobre a conta Premium e as previsões de pódio rodada a rodada.',
+                            'O atleta foi informado de que as previsões são estimativas baseadas nas partidas finalizadas.',
+                          ].join('\n'),
+                          authorId: premiumPredictionInterestAuthorId,
+                          authorName: requesterName,
+                          createdAt: Date.now(),
+                          targetUserId: 'admin',
+                          isPinned: true,
+                          readBy: [],
+                          eventPin: event.pin,
+                          notificationType: 'premium_super8_interest',
+                        });
+                        setHasSentPremiumPredictionInterest(true);
+                        setModalConfig({
+                          title: 'Interesse enviado',
+                          message: 'O administrador recebeu seu interesse e poderá entrar em contato com mais informações.',
+                          variant: 'success',
+                          onConfirm: () => setModalConfig(null),
+                        });
+                      } catch (error) {
+                        console.error('Erro ao enviar interesse nas previsões Premium:', error);
+                        setModalConfig({
+                          title: 'Erro ao enviar',
+                          message: 'Não foi possível enviar seu interesse. Tente novamente.',
+                          variant: 'danger',
+                          onConfirm: () => setModalConfig(null),
+                        });
+                      }
+                    },
+                  });
+                }}
+                aria-disabled={hasSentPremiumPredictionInterest || isCheckingPremiumPredictionInterest}
+                className={`w-full rounded-3xl border px-4 py-4 text-left shadow-sm transition-colors ${
+                  hasSentPremiumPredictionInterest
+                    ? 'cursor-default border-emerald-200 bg-emerald-50'
+                    : 'border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:cursor-wait disabled:opacity-80'
+                }`}
+              >
+                <span className={`flex items-center gap-2 ${hasSentPremiumPredictionInterest ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {hasSentPremiumPredictionInterest
+                    ? <CheckCircle2 size={17} className="shrink-0" />
+                    : <Sparkles size={17} className="shrink-0" />}
+                  <span className="text-sm font-black">Previsões do Super 8 · Premium</span>
+                </span>
+                <span className="mt-2 block text-xs font-medium leading-relaxed text-slate-600">
+                  {hasSentPremiumPredictionInterest
+                    ? 'Seu interesse já foi registrado. O administrador poderá entrar em contato com mais informações.'
+                    : 'Na conta Premium você poderá acompanhar as previsões de pódio de cada participante rodada a rodada. Clique aqui e saiba mais.'}
+                </span>
+              </button>
             )}
 
             <div className="flex items-center justify-between px-1">
