@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Users, Play, Settings, UserCheck, History, Trophy, HelpCircle, LogOut, RotateCw, Bell, Loader2, ChevronRight, Menu, BookOpen, Download, Smartphone, Star } from 'lucide-react';
+import { Users, Play, Settings, UserCheck, History, Trophy, HelpCircle, LogOut, RotateCw, Bell, Loader2, ChevronRight, Menu, BookOpen, Download, Smartphone, Star, ShieldCheck } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import type { UserProfile } from '@modules/auth/types';
 import { APP_VERSION } from '../../../constants';
@@ -21,6 +21,7 @@ import { useInstallPwa } from '@pwa/installPrompt';
 import { copyToClipboard } from '@shared/utils/clipboard';
 import { InstallSafariModal } from '@modules/auth/components/InstallSafariModal';
 import { InstallAndroidModal } from '@modules/auth/components/InstallAndroidModal';
+import { isPrimaryAdminEmail } from '@modules/events/services/eventAdminAccess';
 
 interface HomeScreenProps {
   userProfile: UserProfile;
@@ -47,6 +48,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [showSafariInstallModal, setShowSafariInstallModal] = useState(false);
   const [showAndroidInstallModal, setShowAndroidInstallModal] = useState(false);
   const isNativeApp = Capacitor.isNativePlatform();
+  const canAccessAdmin = isPrimaryAdminEmail(userProfile.email);
 
   const handleInstallAndroid = async () => {
     const outcome = await triggerInstall();
@@ -254,6 +256,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
             <span className="text-[16.5px] font-bold text-slate-400 lowercase">{userProfile.email}</span>
           </div>
+          {canAccessAdmin && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(event) => {
+                event.stopPropagation();
+                onNavigate('admin', 'events');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onNavigate('admin', 'events');
+                }
+              }}
+              aria-label="Abrir painel Admin"
+              title="Abrir painel Admin"
+              className="h-10 w-10 shrink-0 inline-flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 active:scale-95 transition-all"
+            >
+              <ShieldCheck size={19} />
+            </span>
+          )}
           <ChevronRight size={16} className="text-slate-300" />
         </button>
         <div className="grid grid-cols-2 gap-4">
