@@ -24,10 +24,34 @@ import { resolveCourtMinutes } from '@modules/events/domain/rules/eventMatchRule
 
 // ─── Helpers Internos ────────────────────────────────────────────────────────
 
-/**
- * Normaliza o identificador de uma chave para ordenação circular
- * (chave1 → 1, chave2 → 2, etc.)
- */
+/** Retorna o identificador numérico da rodada a partir da fase da partida. */
+function getRoundNumber(phase?: string): number | null {
+  if (!phase) return null;
+  const match = phase.toLowerCase().match(/(?:^|[_\s-])rodada[_\s-]*(\d+)|(?:^|[_\s-])round[_\s-]*(\d+)|(?:^|_)r(\d+)(?:_|$)/i);
+  const round = match?.[1] || match?.[2] || match?.[3];
+  return round ? Number(round) : null;
+}
+
+/** Conta rodadas concluídas em sequência, exigindo que todos os jogos da rodada estejam finalizados. */
+function getCompletedRounds(categoryId: string, matches: TournamentMatch[]): number {
+  const matchesByRound = new Map<number, TournamentMatch[]>();
+  for (const match of matches) {
+    if (match.categoryId !== categoryId) continue;
+    const round = getRoundNumber(match.phase);
+    if (round === null) continue;
+    if (!matchesByRound.has(round)) matchesByRound.set(round, []);
+    matchesByRound.get(round)!.push(match);
+  }
+  let completedRounds = 0;
+  while (true) {
+    const roundMatches = matchesByRound.get(completedRounds + 1);
+    if (!roundMatches?.length || roundMatches.some((match) => match.status !== 'finished')) break;
+    completedRounds += 1;
+  }
+  return completedRounds;
+}
+
+/** Normaliza o identificador de uma chave para ordenação circular (chave1 → 1, chave2 → 2). */
 function getChaveNumber(phase?: string): number | null {
   if (!phase) return null;
   const lower = phase.toLowerCase().trim();
@@ -461,6 +485,19 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
     }
   }
 
+  const scheduleBlockByCategoryId = new Map<string, string>();
+  for (const category of categories) {
+    const schedule = category.prioritySchedule;
+    if (!schedule?.afterCategoryId || !schedule.afterCompletedRounds) continue;
+    const completedRounds = getCompletedRounds(schedule.afterCategoryId, allMatches);
+    if (completedRounds >= schedule.afterCompletedRounds) continue;
+    const sourceName = categoryMap.get(schedule.afterCategoryId)?.name || 'categoria selecionada';
+    scheduleBlockByCategoryId.set(
+      category.id,
+      `Aguardando conclusão de ${schedule.afterCompletedRounds} rodadas da categoria ${sourceName} (${completedRounds}/${schedule.afterCompletedRounds} concluídas).`
+    );
+  }
+
   // ─── 5. Elegibilidade e semáforo de cada partida ──────────────────────────
 
   let eligibleCount = 0;
@@ -472,6 +509,7 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
     const cat = m.categoryId ? categoryMap.get(m.categoryId) : undefined;
     const players = getMatchPlayerKeys(m, entriesLookup);
 
+    const scheduleBlockedReason = cat ? scheduleBlockByCategoryId.get(cat.id) : undefined;
     const phaseBlockedReason = isMatchBlockedByPreviousPhase(m, allMatches);
 
     let playerConflictReason: string | undefined;
@@ -485,7 +523,7 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
       }
     }
 
-    const conflictReason = phaseBlockedReason || playerConflictReason;
+    const conflictReason = scheduleBlockedReason || phaseBlockedReason || playerConflictReason;
     const isFrozen = Boolean(m.frozen || conflictReason);
     let queueStatus: 'green' | 'yellow' | 'red' | 'gray' = 'gray';
 
@@ -519,7 +557,7 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
   // ─── 6. Mantém prioridade da categoria e ordena por prontidão dentro dela ──
 
   const colorOrder: Record<string, number> = { green: 1, yellow: 2, gray: 3, red: 4 };
-  const orderedQueue = evaluatedQueue
+  let orderedQueue = evaluatedQueue
     .map((item, originalOrder) => ({ item, originalOrder }))
     .sort((a, b) => {
       const priorityA = a.item.category?.priority ?? 9999;
@@ -529,6 +567,41 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
         || a.originalOrder - b.originalOrder;
     })
     .map(({ item }) => item);
+
+  // Mantém as rodadas condicionantes no início e depois intercala cada partida.
+  // As partidas da categoria dependente continuam bloqueadas até o marco ser concluído.
+  const blockedSchedules = categories.filter((category) => scheduleBlockByCategoryId.has(category.id));
+  for (const category of blockedSchedules) {
+    const schedule = category.prioritySchedule;
+    if (!schedule) continue;
+
+    const sourceItems = evaluatedQueue.filter((item) => item.match.categoryId === schedule.afterCategoryId);
+    const targetItems = evaluatedQueue.filter((item) => item.match.categoryId === category.id);
+    if (!sourceItems.length || !targetItems.length) continue;
+
+    const sourcePrefixItems = sourceItems.filter((item) => {
+      const round = getRoundNumber(item.match.phase);
+      return round !== null && round <= schedule.afterCompletedRounds;
+    });
+    const prefixItems = sourcePrefixItems.length ? sourcePrefixItems : sourceItems;
+    const prefixIds = new Set(prefixItems.map((item) => item.match.id));
+    const sourceTail = sourceItems.filter((item) => !prefixIds.has(item.match.id));
+    const scheduledItems = [...prefixItems];
+    let sourceIndex = 0;
+    let targetIndex = 0;
+    while (sourceIndex < sourceTail.length || targetIndex < targetItems.length) {
+      if (targetIndex < targetItems.length) scheduledItems.push(targetItems[targetIndex++]);
+      if (sourceIndex < sourceTail.length) scheduledItems.push(sourceTail[sourceIndex++]);
+    }
+
+    const scheduledIds = new Set(scheduledItems.map((item) => item.match.id));
+    const firstScheduledIndex = orderedQueue.findIndex((item) => scheduledIds.has(item.match.id));
+    if (firstScheduledIndex < 0) continue;
+    const nonScheduledBefore = orderedQueue.slice(0, firstScheduledIndex).filter((item) => !scheduledIds.has(item.match.id)).length;
+    const queueWithoutScheduled = orderedQueue.filter((item) => !scheduledIds.has(item.match.id));
+    queueWithoutScheduled.splice(nonScheduledBefore, 0, ...scheduledItems);
+    orderedQueue = queueWithoutScheduled;
+  }
 
   // ─── 7. Simulação de estimativas de tempo de chamada ─────────────────────
 

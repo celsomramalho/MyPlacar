@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trophy, X, Play, Clock, ChevronDown, ChevronUp, Swords, UsersRound, Calendar, MapPin } from 'lucide-react';
+import { Trophy, X, Play, Clock, ChevronDown, ChevronUp, Swords, UsersRound, Calendar, MapPin, ListOrdered, CheckCircle2 } from 'lucide-react';
 import type { TournamentEntry, TournamentMatch, TournamentPair, EventCategory } from '../../types';
 import {
   formatMatchNumber,
@@ -276,6 +276,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
   defaultExpanded = true,
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const [collapsedStatusGroups, setCollapsedStatusGroups] = useState<string[]>(['finished']);
 
   const athleteMatches = React.useMemo(() => {
     if (!matches || matches.length === 0) return [];
@@ -313,6 +314,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
       categoryId: string;
       categoryName: string;
       categoryAbbreviation?: string;
+      categoryPriority: number;
       matches: AthleteMatchDetail[];
     }>();
 
@@ -327,13 +329,14 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
           categoryId: catId,
           categoryName,
           categoryAbbreviation,
+          categoryPriority: catObj?.priority ?? Number.MAX_SAFE_INTEGER,
           matches: [],
         });
       }
       map.get(catId)!.matches.push(detail);
     });
 
-    return Array.from(map.values());
+    return Array.from(map.values()).sort((a, b) => a.categoryPriority - b.categoryPriority || a.categoryName.localeCompare(b.categoryName));
   }, [athleteMatches, categories, category]);
 
   if (athleteMatches.length === 0) {
@@ -344,6 +347,12 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
   const inProgressMatches = athleteMatches.filter((m) => m.isInProgress);
   const totalWins = finishedMatches.filter((m) => m.isWinner).length;
   const totalLosses = finishedMatches.length - totalWins;
+  const statusGroups = [
+    { key: 'live', label: 'Jogos ao vivo', matches: athleteMatches.filter((m) => m.isInProgress) },
+    { key: 'waiting', label: 'Jogos na fila', matches: athleteMatches.filter((m) => m.isWaiting) },
+    { key: 'finished', label: 'Jogos finalizados', matches: finishedMatches },
+  ].filter((group) => group.matches.length > 0);
+  const roundNumber = (detail: AthleteMatchDetail) => Number(detail.match.phase?.match(/(?:rodada|round|_r)(\d+)/i)?.[1] || detail.match.matchNumber || 0);
 
   return (
     <div className="mt-2.5 pt-2.5 border-t border-slate-100/90 space-y-2">
@@ -392,8 +401,36 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
       {/* Lista de Partidas Separadas por Categoria */}
       {isExpanded && (
         <div className="space-y-2.5">
+          {statusGroups.map((statusGroup) => (
+            <section key={statusGroup.key} className="space-y-1.5">
+              {statusGroup.key === 'live' ? (
+                <h4 className="flex items-center gap-1.5 px-1 text-[11px] font-black tracking-wide text-sky-700"><Play size={13} className="fill-sky-600 text-sky-600" />{statusGroup.label} ({statusGroup.matches.length})</h4>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCollapsedStatusGroups((current) => current.includes(statusGroup.key)
+                      ? current.filter((key) => key !== statusGroup.key)
+                      : [...current, statusGroup.key]);
+                  }}
+                  aria-expanded={!collapsedStatusGroups.includes(statusGroup.key)}
+                  className={`flex w-full items-center justify-between rounded-lg px-1 py-0.5 text-left text-[11px] font-black tracking-wide ${statusGroup.key === 'waiting' ? 'text-amber-700' : 'text-emerald-700'}`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    {statusGroup.key === 'waiting' ? <ListOrdered size={14} /> : <CheckCircle2 size={14} />}
+                    {statusGroup.label} ({statusGroup.matches.length})
+                  </span>
+                  {collapsedStatusGroups.includes(statusGroup.key) ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                </button>
+              )}
+              {!collapsedStatusGroups.includes(statusGroup.key) && <div className="space-y-1.5">
           {matchesByCategory.map((catGroup) => {
-            const catFinished = catGroup.matches.filter((m) => m.isFinished);
+            const groupMatches = catGroup.matches.filter((m) => statusGroup.matches.includes(m)).sort((a, b) => {
+              return roundNumber(a) - roundNumber(b) || (a.match.matchNumber || 0) - (b.match.matchNumber || 0);
+            });
+            if (!groupMatches.length) return null;
+            const catFinished = groupMatches.filter((m) => m.isFinished);
             const catWins = catFinished.filter((m) => m.isWinner).length;
             const catLosses = catFinished.length - catWins;
 
@@ -405,7 +442,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
                 {/* Cabeçalho da Categoria */}
                 <div className="bg-slate-50/90 px-3 py-1.5 border-b border-slate-200/60 flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-wide">
+                    <span className="text-[10px] font-black tracking-wide text-slate-500">
                       Categoria:
                     </span>
                     <span className="text-[11px] font-black text-slate-800 truncate">
@@ -419,7 +456,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
                   </div>
 
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 shrink-0">
-                    <span>{catGroup.matches.length} {catGroup.matches.length === 1 ? 'jogo' : 'jogos'}</span>
+                    <span>{groupMatches.length} {groupMatches.length === 1 ? 'jogo' : 'jogos'}</span>
                     {catFinished.length > 0 && (
                       <span className="text-[9px] font-black bg-white border border-slate-200 px-1.5 py-0.2 rounded text-slate-600">
                         {catWins}V {catLosses}D
@@ -430,7 +467,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
 
                 {/* Jogos da Categoria */}
                 <div className="divide-y divide-slate-100">
-                  {catGroup.matches.map((detail) => {
+                  {groupMatches.map((detail) => {
                     const {
                       match,
                       partnerName,
@@ -505,7 +542,7 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
                               #{queuePosition} na fila
                             </span>
                           ) : (
-                            <div className="shrink-0 font-mono font-black text-xs text-slate-800 bg-white/80 border border-slate-200/70 px-2 py-0.5 rounded-md shadow-2xs">
+                            <div className={`shrink-0 font-mono font-black text-xs px-2 py-0.5 rounded-md shadow-2xs ${isFinished ? (isWinner ? 'text-emerald-800 bg-emerald-50 border border-emerald-200' : 'text-rose-800 bg-rose-50 border border-rose-200') : 'text-slate-800 bg-white/80 border border-slate-200/70'}`}>
                               {scoreDisplay}
                             </div>
                           )}
@@ -549,6 +586,9 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
               </div>
             );
           })}
+              </div>}
+            </section>
+          ))}
         </div>
       )}
     </div>

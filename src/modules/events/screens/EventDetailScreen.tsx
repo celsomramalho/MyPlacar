@@ -2827,7 +2827,11 @@ export const EventDetailScreen: React.FC<Props> = ({
                             : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                         }`}
                       >
-                        {cat.name} ({cat.abbreviation})
+                        <span className="flex flex-col items-center gap-1">
+                          <span>{cat.name}</span>
+                          <span>({cat.abbreviation})</span>
+                          {cat.startTime && <span className="text-[10px] font-bold text-emerald-600">Início: {cat.startTime}</span>}
+                        </span>
                       </button>
                     );
                   })}

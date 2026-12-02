@@ -293,6 +293,8 @@ export interface EventCategory {
   /** Substituições por fase; fases sem valor usam duplaType (padrão: Fixo). */
   phaseDuplaTypes?: Partial<Record<'groups' | 'playoffs' | 'semifinal' | 'final', 'Fixo' | 'Livre'>>;
   priority: number;
+  /** Adia a entrada na fila até a conclusão de rodadas de outra categoria. */
+  prioritySchedule?: { afterCategoryId: string; afterCompletedRounds: number };
   sportId: string;
   sportName?: string;
   abbreviation: string;

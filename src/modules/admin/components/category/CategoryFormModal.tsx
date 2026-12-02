@@ -12,12 +12,15 @@ export interface CategoryFormModalProps {
   scoreTarget: 'Inscrito' | 'Time';
   categoryGroup: string;
   categoryGroups: string[];
+  categories: EventCategory[];
   duplaType: 'Fixo' | 'Livre';
   phaseDuplaTypes: Partial<Record<'groups' | 'playoffs' | 'semifinal' | 'final', 'Fixo' | 'Livre'>>;
   requiresPartner: boolean;
   sportId: string;
   abbreviation: string;
   priority: number;
+  priorityScheduleCategoryId: string;
+  priorityScheduleRounds: number;
   gender1: 'M' | 'F';
   gender2: 'M' | 'F';
   maxPlayers: number;
@@ -35,6 +38,8 @@ export interface CategoryFormModalProps {
   onSportIdChange: (val: string) => void;
   onAbbreviationChange: (val: string) => void;
   onPriorityChange: (val: number) => void;
+  onPriorityScheduleCategoryChange: (val: string) => void;
+  onPriorityScheduleRoundsChange: (val: number) => void;
   onGender1Change: (val: 'M' | 'F') => void;
   onGender2Change: (val: 'M' | 'F') => void;
   onMaxPlayersChange: (val: number) => void;
@@ -53,12 +58,15 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
   scoreTarget,
   categoryGroup,
   categoryGroups,
+  categories,
   duplaType,
   phaseDuplaTypes,
   requiresPartner,
   sportId,
   abbreviation,
   priority,
+  priorityScheduleCategoryId,
+  priorityScheduleRounds,
   gender1,
   gender2,
   maxPlayers,
@@ -76,6 +84,8 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
   onSportIdChange,
   onAbbreviationChange,
   onPriorityChange,
+  onPriorityScheduleCategoryChange,
+  onPriorityScheduleRoundsChange,
   onGender1Change,
   onGender2Change,
   onMaxPlayersChange,
@@ -292,6 +302,28 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
           </div>
         </div>
 
+        {/* Agendamento de prioridade */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div>
+            <p className="text-xs font-black text-slate-600">Agendamento de prioridade (opcional)</p>
+            <p className="mt-1 text-[10px] text-slate-500">A categoria entra no rodízio depois que todas as partidas das rodadas indicadas forem concluídas. Para intercalar, mantenha as categorias com a mesma prioridade.</p>
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 ml-1">Categoria condição</label>
+              <select value={priorityScheduleCategoryId} onChange={(e) => onPriorityScheduleCategoryChange(e.target.value)} className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 cursor-pointer">
+                <option value="">Sem condição</option>
+                {categories.filter((category) => category.id !== editingId).map((category) => (
+                  <option key={category.id} value={category.id}>{category.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-black text-slate-400 ml-1">Rodadas</label>
+              <input type="number" min={1} value={priorityScheduleRounds} onChange={(e) => onPriorityScheduleRoundsChange(Math.max(1, Number(e.target.value) || 1))} disabled={!priorityScheduleCategoryId} className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 disabled:opacity-50" />
+            </div>
+          </div>
+        </div>
         {format === 'Duplas' && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="space-y-1">

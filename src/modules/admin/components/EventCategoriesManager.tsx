@@ -117,6 +117,8 @@ export const EventCategoriesManager: React.FC<Props> = ({
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
   const [startDate, setStartDate] = useState('');
   const [startTime, setStartTime] = useState('');
+  const [priorityScheduleCategoryId, setPriorityScheduleCategoryId] = useState('');
+  const [priorityScheduleRounds, setPriorityScheduleRounds] = useState(1);
 
   const isSuper8 = isSuper8Event(event);
   const isSuper8Duplas = isSuper8DuplasEvent(event);
@@ -164,6 +166,8 @@ export const EventCategoriesManager: React.FC<Props> = ({
     setMaxPlayers(8);
     setStartDate('');
     setStartTime('');
+    setPriorityScheduleCategoryId('');
+    setPriorityScheduleRounds(1);
     setIsAdding(false);
     setEditingId(null);
   };
@@ -219,6 +223,8 @@ export const EventCategoriesManager: React.FC<Props> = ({
     setMaxPlayers(cat.maxPlayers ?? 8);
     setStartDate(cat.startDate ?? '');
     setStartTime(cat.startTime ?? '');
+    setPriorityScheduleCategoryId(cat.prioritySchedule?.afterCategoryId ?? '');
+    setPriorityScheduleRounds(cat.prioritySchedule?.afterCompletedRounds ?? 1);
     setEditingId(cat.id);
     setIsAdding(true);
   };
@@ -233,6 +239,23 @@ export const EventCategoriesManager: React.FC<Props> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+
+    if (priorityScheduleCategoryId) {
+      const visitedCategoryIds = new Set<string>(editingId ? [editingId] : []);
+      let dependencyCategoryId: string | undefined = priorityScheduleCategoryId;
+      while (dependencyCategoryId) {
+        if (visitedCategoryIds.has(dependencyCategoryId)) {
+          setModalConfig({
+            title: 'Agendamento inválido',
+            message: 'Esta configuração cria uma dependência circular entre categorias. Escolha outra categoria condição.',
+            onConfirm: () => setModalConfig(null),
+          });
+          return;
+        }
+        visitedCategoryIds.add(dependencyCategoryId);
+        dependencyCategoryId = categories.find((category) => category.id === dependencyCategoryId)?.prioritySchedule?.afterCategoryId;
+      }
+    }
 
     let updated: EventCategory[];
     const selectedSport = activeSports.find((s) => s.id === sportId);
@@ -259,6 +282,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
               maxPlayers: maxPlayers > 0 ? maxPlayers : 8,
               startDate: startDate || undefined,
               startTime: startTime || undefined,
+              prioritySchedule: priorityScheduleCategoryId ? { afterCategoryId: priorityScheduleCategoryId, afterCompletedRounds: priorityScheduleRounds } : undefined,
               requiresPartner: format === 'Duplas' ? requiresPartner : undefined,
             }
           : c
@@ -282,6 +306,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
         maxPlayers: maxPlayers > 0 ? maxPlayers : 8,
         startDate: startDate || undefined,
         startTime: startTime || undefined,
+        prioritySchedule: priorityScheduleCategoryId ? { afterCategoryId: priorityScheduleCategoryId, afterCompletedRounds: priorityScheduleRounds } : undefined,
         requiresPartner: format === 'Duplas' ? requiresPartner : undefined,
       };
       updated = [...categories, newCategory];
@@ -303,7 +328,11 @@ export const EventCategoriesManager: React.FC<Props> = ({
       variant: 'danger',
       onConfirm: () => {
         setModalConfig(null);
-        const updated = categories.filter((c) => c.id !== id);
+        const updated = categories
+          .filter((c) => c.id !== id)
+          .map((category) => category.prioritySchedule?.afterCategoryId === id
+            ? { ...category, prioritySchedule: undefined }
+            : category);
         onUpdateCategories(updated);
         if (selectedCategoryId === id) {
           setSelectedCategoryId(null);
@@ -1187,7 +1216,10 @@ export const EventCategoriesManager: React.FC<Props> = ({
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="leading-tight">{cat.name}{cat.abbreviation ? ` (${cat.abbreviation})` : ''}</span>
+                  <span className="leading-tight">{cat.name}</span>
+                  {cat.abbreviation && (
+                    <span className="leading-tight">[{cat.priority}]({cat.abbreviation})</span>
+                  )}
                   <span className={`text-[11px] font-black ${isSelected ? 'text-emerald-300' : 'text-emerald-600'}`}>
                     {inscritosCount} / {categoryLimit}
                   </span>
@@ -1207,12 +1239,16 @@ export const EventCategoriesManager: React.FC<Props> = ({
           scoreTarget={scoreTarget}
           categoryGroup={categoryGroup}
           categoryGroups={event.categoryGroups || []}
+
+          categories={categories}
           duplaType={duplaType}
           phaseDuplaTypes={phaseDuplaTypes}
           requiresPartner={requiresPartner}
           sportId={sportId}
           abbreviation={abbreviation}
           priority={priority}
+          priorityScheduleCategoryId={priorityScheduleCategoryId}
+          priorityScheduleRounds={priorityScheduleRounds}
           gender1={gender1}
           gender2={gender2}
           maxPlayers={maxPlayers}
@@ -1235,6 +1271,10 @@ export const EventCategoriesManager: React.FC<Props> = ({
           onSportIdChange={setSportId}
           onAbbreviationChange={setAbbreviation}
           onPriorityChange={setPriority}
+
+          onPriorityScheduleCategoryChange={setPriorityScheduleCategoryId}
+
+          onPriorityScheduleRoundsChange={setPriorityScheduleRounds}
           onGender1Change={setGender1}
           onGender2Change={setGender2}
           onMaxPlayersChange={setMaxPlayers}
@@ -1293,12 +1333,16 @@ export const EventCategoriesManager: React.FC<Props> = ({
                     scoreTarget={scoreTarget}
                     categoryGroup={categoryGroup}
                     categoryGroups={event.categoryGroups || []}
+
+                    categories={categories}
                     duplaType={duplaType}
                     phaseDuplaTypes={phaseDuplaTypes}
                     requiresPartner={requiresPartner}
                     sportId={sportId}
                     abbreviation={abbreviation}
                     priority={priority}
+                    priorityScheduleCategoryId={priorityScheduleCategoryId}
+                    priorityScheduleRounds={priorityScheduleRounds}
                     gender1={gender1}
                     gender2={gender2}
                     maxPlayers={maxPlayers}
@@ -1321,6 +1365,10 @@ export const EventCategoriesManager: React.FC<Props> = ({
                     onSportIdChange={setSportId}
                     onAbbreviationChange={setAbbreviation}
                     onPriorityChange={setPriority}
+
+                    onPriorityScheduleCategoryChange={setPriorityScheduleCategoryId}
+
+                    onPriorityScheduleRoundsChange={setPriorityScheduleRounds}
                     onGender1Change={setGender1}
                     onGender2Change={setGender2}
                     onMaxPlayersChange={setMaxPlayers}
