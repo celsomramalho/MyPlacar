@@ -165,6 +165,26 @@ export function useMatchAdminActions({
   const handleGenerateSystemMatches = async () => {
     if (!selectedCategory) return;
 
+    const activeCategoryEntries = categoryEntries.filter(
+      (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
+    );
+    const canceledEntryKeys = new Set(categoryEntries
+      .filter((entry) => entry.disabled || entry.paymentStatus === 'Cancelado')
+      .flatMap((entry) => [
+      entry.email ? `email:${entry.email.toLowerCase().trim()}` : '',
+      entry.pin ? `pin:${entry.pin.toUpperCase().trim()}` : '',
+      ]).filter(Boolean));
+    const activeCategoryPairs = categoryPairs.filter((pair) => {
+      const players = [pair.p1, pair.p2].filter(Boolean);
+      return players.every((player) => {
+        const emailKey = player.email ? `email:${player.email.toLowerCase().trim()}` : '';
+        const pinKey = player.pin ? `pin:${player.pin.toUpperCase().trim()}` : '';
+        return !player.disabled && player.paymentStatus !== 'Cancelado' &&
+          !(emailKey && canceledEntryKeys.has(emailKey)) &&
+          !(pinKey && canceledEntryKeys.has(pinKey));
+      });
+    });
+
     if (isSuper8Duplas) {
       setIsSuper8dDrawModalOpen(true);
       return;
@@ -178,13 +198,13 @@ export function useMatchAdminActions({
     const scoreByParticipant = isIndividualScoreCategory(selectedCategory, event);
     if (isSuper8) {
       const drawEntries = (systemMatchDraw || systemBracketDraw) &&
-        (scoreByParticipant || (!scoreByParticipant && categoryPairs.length < 2))
-        ? shuffle(categoryEntries)
-        : categoryEntries;
+        (scoreByParticipant || (!scoreByParticipant && activeCategoryPairs.length < 2))
+        ? shuffle(activeCategoryEntries)
+        : activeCategoryEntries;
       const drawPairs = (systemMatchDraw || systemBracketDraw) && !scoreByParticipant
-        ? shuffle(categoryPairs)
-        : categoryPairs;
-      const drawAllPairs = (systemMatchDraw || systemBracketDraw) && !scoreByParticipant
+        ? shuffle(activeCategoryPairs)
+        : activeCategoryPairs;
+      const drawAllPairs = !scoreByParticipant
         ? [...pairs.filter((pair) => pair.categoryId !== selectedCategory.id), ...drawPairs]
         : pairs;
       const result = generateSuper8MatchesForCategory(
@@ -195,15 +215,15 @@ export function useMatchAdminActions({
       );
       newCategoryMatches = result.matches;
       newCategoryPairs = result.pairs;
-      if ((systemMatchDraw || systemBracketDraw) && !scoreByParticipant && drawPairs.length > 0) {
+      if (!scoreByParticipant && drawPairs.length > 0) {
         nextPairs = drawAllPairs;
       }
     } else {
-      let drawCategoryPairs = categoryPairs;
+      let drawCategoryPairs = activeCategoryPairs;
       if (systemBracketDraw || systemMatchDraw) {
-        let pairsForDraw = categoryPairs;
-        if (systemBracketDraw && categoryPairs.length > 1) {
-          const shuffledPairs = shuffle(categoryPairs);
+        let pairsForDraw = activeCategoryPairs;
+        if (systemBracketDraw && activeCategoryPairs.length > 1) {
+          const shuffledPairs = shuffle(activeCategoryPairs);
           const bracketOneCount = Math.ceil(shuffledPairs.length / 2);
           pairsForDraw = shuffledPairs.map((pair, index) => ({
             ...pair,
@@ -275,10 +295,22 @@ export function useMatchAdminActions({
     orderedPlayers: TournamentEntry[]
   ) => {
     if (!selectedCategory) return;
+    const canceledEntryKeys = new Set(categoryEntries
+      .filter((entry) => entry.disabled || entry.paymentStatus === 'Cancelado')
+      .flatMap((entry) => [
+        entry.email ? `email:${entry.email.toLowerCase().trim()}` : '',
+        entry.pin ? `pin:${entry.pin.toUpperCase().trim()}` : '',
+      ]).filter(Boolean));
+    const activePlayers = orderedPlayers.filter((entry) => {
+      if (entry.disabled || entry.paymentStatus === 'Cancelado') return false;
+      const emailKey = entry.email ? `email:${entry.email.toLowerCase().trim()}` : '';
+      const pinKey = entry.pin ? `pin:${entry.pin.toUpperCase().trim()}` : '';
+      return !(emailKey && canceledEntryKeys.has(emailKey)) && !(pinKey && canceledEntryKeys.has(pinKey));
+    });
     const groupsPerBracket = event.groupsPerBracket ?? 2;
     const newCategoryMatches = generateSuper8DuplasMatchesForCategory(
       selectedCategory,
-      orderedPlayers,
+      activePlayers,
       groupsPerBracket,
       matches
     );

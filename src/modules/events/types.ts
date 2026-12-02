@@ -367,6 +367,8 @@ export interface TournamentEvent {
   locationMapUrl?: string;
   courtsCount?: number;
   courtNames?: string[];
+  /** Quantidade de partidas exibidas na fila por quadra disponível (padrão 4). */
+  queueMatchesPerCourt?: number;
   interdictedCourts?: string[];
   registrationFee?: number;
   extraCategoryFee?: number;

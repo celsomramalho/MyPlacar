@@ -134,6 +134,7 @@ export const AdminEventsPanel: React.FC<AdminEventsPanelProps> = ({
             paymentType: freshEventDoc.paymentType || freshestEvent.paymentType || 'manual',
             courtsCount: freshEventDoc.courtsCount ?? freshestEvent.courtsCount,
             courtNames: freshEventDoc.courtNames ?? freshestEvent.courtNames,
+            queueMatchesPerCourt: freshEventDoc.queueMatchesPerCourt ?? freshestEvent.queueMatchesPerCourt ?? 4,
             interdictedCourts: freshEventDoc.interdictedCourts ?? freshestEvent.interdictedCourts,
             allowUserScoreEntry: freshEventDoc.allowUserScoreEntry ?? freshestEvent.allowUserScoreEntry,
             showRegisteredParticipants: freshEventDoc.showRegisteredParticipants ?? freshestEvent.showRegisteredParticipants,

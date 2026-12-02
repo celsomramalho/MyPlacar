@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Trophy, X, Play, Clock, ChevronDown, ChevronUp, Swords, UsersRound, Calendar, MapPin, ListOrdered, CheckCircle2 } from 'lucide-react';
 import type { TournamentEntry, TournamentMatch, TournamentPair, EventCategory } from '../../types';
 import {
-  formatMatchNumber,
   getPhaseLabel,
   parseScoresFromMatch,
 } from '../../domain/brackets';
@@ -34,7 +33,6 @@ export interface AthleteMatchDetail {
   isWinner: boolean;
   scoreDisplay: string;
   phaseLabel: string;
-  matchCode: string;
   queuePosition?: number;
 }
 
@@ -242,8 +240,6 @@ export const extractAthleteMatchDetail = (
 
   const rawPhase = match.phase || '';
   const phaseLabel = formatFriendlyPhaseName(rawPhase);
-  const matchCode = match.matchCode || formatMatchNumber(match.matchNumber || 0);
-
   return {
     match,
     isPair1,
@@ -259,7 +255,6 @@ export const extractAthleteMatchDetail = (
     isWinner,
     scoreDisplay,
     phaseLabel,
-    matchCode,
     queuePosition,
   };
 };
@@ -478,7 +473,6 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
                       isWinner,
                       scoreDisplay,
                       phaseLabel,
-                      matchCode,
                       queuePosition,
                     } = detail;
 
@@ -502,12 +496,6 @@ export const ParticipantMatchHistory: React.FC<ParticipantMatchHistoryProps> = (
                             {phaseLabel && (
                               <span className="text-[10px] font-black text-slate-700 bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-md shrink-0">
                                 {phaseLabel}
-                              </span>
-                            )}
-
-                            {matchCode && (
-                              <span className="text-[10px] font-mono font-bold text-slate-400">
-                                #{matchCode}
                               </span>
                             )}
 

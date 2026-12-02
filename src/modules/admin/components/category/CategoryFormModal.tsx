@@ -1,6 +1,7 @@
 import React from 'react';
 import { Layers, Trash2, ChevronUp, Check } from 'lucide-react';
 import { MarsIcon, VenusIcon } from '@shared/components/GenderIcons';
+import { SteppedNumberInput } from '@shared/components/SteppedNumberInput';
 import type { EventCategory } from '@modules/events/types';
 import type { FirebaseAdminSportIcon } from '@infra/firebase/adminIcons';
 
@@ -200,11 +201,10 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
         <div className="grid grid-cols-3 gap-3 pt-1">
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-400 ml-1">Prioridade</label>
-            <input
-              type="number"
+            <SteppedNumberInput
               min={1}
               value={priority}
-              onChange={(e) => onPriorityChange(Number(e.target.value))}
+              onChange={(rawValue) => onPriorityChange(Math.max(1, Number(rawValue) || 1))}
               className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 text-center"
             />
           </div>
@@ -254,11 +254,10 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
         {/* Linha 6: Limite de jogadores */}
         <div className="space-y-1">
           <label className="text-[10px] font-black text-slate-400 ml-1">Limite de jogadores (padrão: 8)</label>
-          <input
-            type="number"
+          <SteppedNumberInput
             min={1}
             value={maxPlayers || 8}
-            onChange={(e) => onMaxPlayersChange(Math.max(1, Number(e.target.value) || 8))}
+            onChange={(rawValue) => onMaxPlayersChange(Math.max(1, Number(rawValue) || 8))}
             placeholder="8"
             className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500"
           />
@@ -320,7 +319,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
             </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 ml-1">Rodadas</label>
-              <input type="number" min={1} value={priorityScheduleRounds} onChange={(e) => onPriorityScheduleRoundsChange(Math.max(1, Number(e.target.value) || 1))} disabled={!priorityScheduleCategoryId} className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 disabled:opacity-50" />
+              <SteppedNumberInput min={1} value={priorityScheduleRounds} onChange={(rawValue) => onPriorityScheduleRoundsChange(Math.max(1, Number(rawValue) || 1))} disabled={!priorityScheduleCategoryId} className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 disabled:opacity-50" />
             </div>
           </div>
         </div>

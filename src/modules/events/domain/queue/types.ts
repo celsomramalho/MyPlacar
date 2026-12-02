@@ -53,7 +53,7 @@ export interface QueueCalculationResult {
   freeCourtsCount: number;
   /** Fila completa ordenada (verde → amarela → cinza → vermelha) */
   orderedQueue: QueueMatchItem[];
-  /** Subconjunto visível limitado a 4 × quadras_efetivas */
+  /** Subconjunto visível limitado pela quantidade configurada por quadra efetiva */
   visibleMatches: QueueMatchItem[];
   totalPendingCount: number;
   visibleLimit: number;

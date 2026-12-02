@@ -304,6 +304,7 @@ export const AdminScreen: React.FC<Props> = ({ onBack, onNavigateToTab, onOpenRu
       marketplaceFeePercent: 10,
       courtsCount: 1,
       courtNames: ['Quadra 1'],
+      queueMatchesPerCourt: 4,
       groupsPerBracket: 2,
       showRegisteredParticipants: false,
       teamFormationMode: 'none',

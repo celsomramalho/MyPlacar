@@ -294,7 +294,7 @@ export function isMatchBlockedByPreviousPhase(
  * Regras de negócio:
  *   A. Estado das Quadras (Livre / Ocupada / Interditada)
  *   B. Ordenação da Fila (Prioridade de Categoria + Alternância Circular de Chaves)
- *   C. Limite de Partidas Visíveis: 4 × (quadras_efetivas)
+ *   C. Limite de Partidas Visíveis: partidas configuradas por quadra × quadras efetivas
  *   D. Semáforo de Partidas na Fila (Verde / Amarela / Cinza / Vermelha)
  *   E. Estimativas de tempo de chamada e liberação de quadra
  */
@@ -642,7 +642,11 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
   // ─── 8. Limite de visibilidade: 4 × quadras_efetivas ─────────────────────
 
   const effectiveCourts = Math.max(1, courtList.length - interdictedCourtsCount);
-  const visibleLimit = 4 * effectiveCourts;
+  const configuredMatchesPerCourt = Number(event.queueMatchesPerCourt ?? 4);
+  const matchesPerCourt = Number.isFinite(configuredMatchesPerCourt)
+    ? Math.max(1, Math.floor(configuredMatchesPerCourt))
+    : 4;
+  const visibleLimit = matchesPerCourt * effectiveCourts;
   const visibleMatches = orderedQueue.slice(0, visibleLimit);
 
   return {

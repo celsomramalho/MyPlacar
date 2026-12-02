@@ -218,6 +218,7 @@ export interface FirebaseTournamentEvent {
   pairs?: unknown[];
   matches?: FirebaseTournamentMatch[];
   interdictedCourts?: string[];
+  queueMatchesPerCourt?: number;
   coAdminPins?: string[];
   helperPins?: string[];
   judgePins?: string[];

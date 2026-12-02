@@ -421,7 +421,7 @@ export const EventMatchRulesEditor: React.FC<EventMatchRulesEditorProps> = ({
                 type="button"
                 onClick={() => {
                   const cur = currentRules.warmupMinutes ?? DEFAULT_WARMUP_MINUTES;
-                  const val = Math.max(0, cur - 1);
+                  const val = Math.max(1, cur - 1);
                   onChangeTimings
                     ? onChangeTimings(val, currentRules.matchMinutes ?? DEFAULT_MATCH_MINUTES)
                     : onChangeSportRules({ ...currentRules, warmupMinutes: val });

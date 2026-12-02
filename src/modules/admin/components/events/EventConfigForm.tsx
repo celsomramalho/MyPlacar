@@ -49,6 +49,7 @@ import {
   resolveTeamFormationMode,
 } from '@modules/events/types';
 import { Button } from '@shared/components/Button';
+import { SteppedNumberInput } from '@shared/components/SteppedNumberInput';
 import { Toggle } from '@shared/components/Toggle';
 import { isRankingEvent, isSuper8DuplasEvent } from '@modules/events/services/eventTypeHelpers';
 import { openPdfOrUrl } from '@modules/events/services/openRegulationPdf';
@@ -134,18 +135,21 @@ const PredictorNumberInput: React.FC<PredictorNumberInputProps> = ({ value, step
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
   return (
-    <input
-      type="number"
-      step={step}
-      min={min}
-      max={max}
+    <SteppedNumberInput
       value={draft}
+      step={step}
+      min={min ?? 1}
+      max={max}
       disabled={disabled}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        const parsed = Number(draft);
-        if (draft.trim() && Number.isFinite(parsed)) onCommit(parsed);
-        else setDraft(String(value));
+      onChange={setDraft}
+      onBlur={(event) => {
+        const raw = event.currentTarget.value;
+        const parsed = Number(raw);
+        if (raw.trim() && Number.isFinite(parsed)) {
+          const bounded = Math.max(min ?? 1, max === undefined ? parsed : Math.min(max, parsed));
+          setDraft(String(bounded));
+          onCommit(bounded);
+        } else setDraft(String(value));
       }}
       className={className}
     />
@@ -1024,13 +1028,12 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
           <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-emerald-700 ml-1">Quantas partidas por time</label>
-              <input
-                type="number"
-                min={0}
+              <SteppedNumberInput
+                min={1}
                 value={editingEvent.rankingMatchesPerTeam ?? ''}
                 disabled={isAdminOnlyDisabled}
-                onChange={(e) => {
-                  const value = e.target.value ? Math.max(0, Number(e.target.value)) : undefined;
+                onChange={(rawValue) => {
+                  const value = rawValue ? Math.max(1, Math.floor(Number(rawValue) || 1)) : undefined;
                   handleProtectedChange({ ...editingEvent, rankingMatchesPerTeam: value });
                 }}
                 placeholder="Sem limite"
@@ -1051,14 +1054,13 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-amber-700 ml-1">Grupos por chave</label>
-              <input
-                type="number"
+              <SteppedNumberInput
                 min={1}
                 max={8}
                 value={editingEvent.groupsPerBracket ?? 2}
                 disabled={isAdminOnlyDisabled}
-                onChange={(e) => {
-                  const value = Math.max(1, Math.min(8, Number(e.target.value) || 2));
+                onChange={(rawValue) => {
+                  const value = Math.max(1, Math.min(8, Number(rawValue) || 2));
                   handleProtectedChange({ ...editingEvent, groupsPerBracket: value });
                 }}
                 placeholder="2"
@@ -1127,16 +1129,14 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
               {editingEvent.marketplaceFeePercent ?? 10}% de comissão
             </span>
           </div>
-          <input
-            type="number"
+          <SteppedNumberInput
             min={0}
             max={100}
             step={0.5}
             value={editingEvent.marketplaceFeePercent ?? 10}
             disabled={isAdminOnlyDisabled}
-            onChange={(e) => {
-              const val =
-                e.target.value === '' ? 10 : Math.max(0, Math.min(100, Number(e.target.value)));
+            onChange={(rawValue) => {
+              const val = rawValue === '' ? 10 : Math.max(0, Math.min(100, Number(rawValue)));
               handleProtectedChange({ ...editingEvent, marketplaceFeePercent: val });
             }}
             className="w-full h-11 bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed border border-slate-200 rounded-xl px-4 font-bold text-xs outline-none focus:border-sky-400"
@@ -1503,13 +1503,12 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
         {/* Quantidade de quadras */}
         <div className="space-y-1">
           <label className="text-[10px] font-black text-slate-400 ml-1">Quantidade de quadras</label>
-          <input
-            type="number"
-            min={0}
+          <SteppedNumberInput
+            min={1}
             value={editingEvent.courtsCount ?? ''}
             disabled={isAdminOnlyDisabled}
-            onChange={(e) => {
-              const count = e.target.value ? Math.max(0, Number(e.target.value)) : undefined;
+            onChange={(rawValue) => {
+              const count = rawValue ? Math.max(1, Math.floor(Number(rawValue) || 1)) : undefined;
               const currentNames = editingEvent.courtNames || [];
               const newNames =
                 count && count > 0
@@ -1554,6 +1553,26 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
             </div>
           </div>
         ) : null}
+
+        <div className="space-y-1">
+          <label className="text-[10px] font-black text-slate-400 ml-1">
+            Exibir quantas partidas por quadra
+          </label>
+          <SteppedNumberInput
+            min={1}
+            step={1}
+            value={editingEvent.queueMatchesPerCourt ?? 4}
+            disabled={isAdminOnlyDisabled}
+            onChange={(rawValue) => {
+              const value = rawValue === '' ? undefined : Math.max(1, Math.floor(Number(rawValue)));
+              handleProtectedChange({ ...editingEvent, queueMatchesPerCourt: value });
+            }}
+            className="w-full h-12 bg-white disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed border border-slate-200 rounded-xl px-4 font-black text-sm outline-none"
+          />
+          <p className="ml-1 text-[10px] font-semibold text-slate-400">
+            Padrão: 4 partidas por quadra disponível.
+          </p>
+        </div>
       </FormBlock>
 
       {/* ══════════════════════════════════════════════════════════════════════ */}
@@ -1591,16 +1610,15 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-400 ml-1">Valor inscrição (R$)</label>
-            <input
-              type="number"
-              step="0.01"
+            <SteppedNumberInput
+              step={0.01}
               min={0}
               disabled={isAdminOnlyDisabled}
               value={editingEvent.registrationFee ?? ''}
-              onChange={(e) =>
+              onChange={(rawValue) =>
                 handleProtectedChange({
                   ...editingEvent,
-                  registrationFee: e.target.value ? Number(e.target.value) : undefined,
+                  registrationFee: rawValue ? Math.max(0, Number(rawValue)) : undefined,
                 })
               }
               placeholder="0,00"
@@ -1609,16 +1627,15 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
           </div>
           <div className="space-y-1">
             <label className="text-[10px] font-black text-slate-400 ml-1">Valor categoria extra (R$)</label>
-            <input
-              type="number"
-              step="0.01"
+            <SteppedNumberInput
+              step={0.01}
               min={0}
               disabled={isAdminOnlyDisabled}
               value={editingEvent.extraCategoryFee ?? ''}
-              onChange={(e) =>
+              onChange={(rawValue) =>
                 handleProtectedChange({
                   ...editingEvent,
-                  extraCategoryFee: e.target.value ? Number(e.target.value) : undefined,
+                  extraCategoryFee: rawValue ? Math.max(0, Number(rawValue)) : undefined,
                 })
               }
               placeholder="0,00"

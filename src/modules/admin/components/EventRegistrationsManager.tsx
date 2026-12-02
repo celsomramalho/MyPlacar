@@ -20,6 +20,7 @@ import { createRegistrationCancellationRequest, getRegistrationCancellationRefun
 import { useUI } from '@modules/ui';
 import { CheckInStatusButton } from '@shared/components/CheckInStatusButton';
 import { getSearchInputStyles } from '@shared/utils/searchInputStyle';
+import { SteppedNumberInput } from '@shared/components/SteppedNumberInput';
 
 const formatPhone = (value: string) => {
   const digits = value.replace(/\D/g, '').slice(0, 11);
@@ -1328,14 +1329,13 @@ export const EventRegistrationsManager: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-slate-400 ml-1">Valor devido (R$)</label>
-                <input
-                  type="number"
-                  step="0.01"
+                <SteppedNumberInput
+                  step={0.01}
                   min={0}
                   value={dueAmount}
-                  onChange={(e) => setDueAmount(Number(e.target.value))}
+                  onChange={(rawValue) => setDueAmount(rawValue === '' ? 0 : Math.max(0, Number(rawValue)))}
                   placeholder="0,00"
-                  className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -1449,13 +1449,13 @@ export const EventRegistrationsManager: React.FC<Props> = ({
                 {/* 1. Valor pago */}
                 <div className="space-y-1">
                   <label className="text-[10px] font-black text-slate-400 ml-1">Valor do pagamento (R$)</label>
-                  <input
-                    type="number"
-                    step="0.01"
+                  <SteppedNumberInput
+                    step={0.01}
+                    min={0}
                     placeholder="0,00"
                     value={newPaymentAmount}
-                    onChange={(e) => setNewPaymentAmount(e.target.value)}
-                    className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    onChange={setNewPaymentAmount}
+                    className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3 font-bold text-xs outline-none focus:border-emerald-500"
                   />
                 </div>
 
