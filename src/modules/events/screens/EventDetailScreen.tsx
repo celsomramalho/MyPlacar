@@ -28,6 +28,7 @@ import {
   Search,
   Instagram,
   Handshake,
+  Radio,
 } from 'lucide-react';
 import {
   useScreenOnboarding,
@@ -102,7 +103,7 @@ import {
   sortMatchesByDateDesc,
   validateCategoryGenders,
 } from '../domain/brackets';
-import { calculateQueueState } from '../domain/queue';
+import { calculateQueueState, CourtQueuePanel } from '../domain/queue';
 import { createMercadoPagoPreference, getMercadoPagoPaymentStatus, loadMercadoPagoSecurityScript, type PixPaymentResult } from '../services/mercadoPagoCheckout';
 import {
   getRegistrationPeriodStatus,
@@ -388,6 +389,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   const [isSendingDeleteRequest, setIsSendingDeleteRequest] = useState(false);
   const [myHistoryOpen, setMyHistoryOpen] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [isAthleteCourtBoardOpen, setIsAthleteCourtBoardOpen] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [hasSentPremiumPredictionInterest, setHasSentPremiumPredictionInterest] = useState(false);
   const [isCheckingPremiumPredictionInterest, setIsCheckingPremiumPredictionInterest] = useState(true);
@@ -2584,14 +2586,37 @@ export const EventDetailScreen: React.FC<Props> = ({
           )}
 
           {/* Regulamento do Evento (fora do bloco de convite) */}
+          {isAthleteCourtBoardOpen && (
+            <CourtQueuePanel
+              event={event}
+              isReadOnly
+              compact
+              initialBoardOpen
+              boardCloseLabel="Fechar"
+              onCloseCourtBoard={() => setIsAthleteCourtBoardOpen(false)}
+            />
+          )}
           {event.regulationUrl && (
-            <button
-              type="button"
-              onClick={() => openPdfOrUrl(event.regulationUrl!, event.regulationFileName || 'regulamento.pdf')}
-              className="w-full bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-white py-3 px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-            >
-              <Eye size={18} /> Ver regulamento
-            </button>
+            <div className="flex gap-2">
+              {(event.matches || []).some((match) => match.status === 'live' && Boolean(match.court?.trim())) && (
+                <button
+                  type="button"
+                  onClick={() => setIsAthleteCourtBoardOpen(true)}
+                  className="shrink-0 rounded-2xl bg-[#0f172a] px-3 py-3 text-white shadow-sm transition-all hover:bg-slate-800 active:scale-[0.99]"
+                  aria-label="Abrir painel para TV"
+                  title="Painel para TV"
+                >
+                  <span className="flex items-center justify-center gap-1.5 text-xs font-black"><Radio size={15} />Painel para TV</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openPdfOrUrl(event.regulationUrl!, event.regulationFileName || 'regulamento.pdf')}
+                className="min-w-0 flex-1 bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-white py-3 px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+              >
+                <Eye size={18} /> Ver regulamento
+              </button>
+            </div>
           )}
 
           {/* Ações e Compartilhamento (QR Code / WhatsApp) - Bloco colapsável */}
