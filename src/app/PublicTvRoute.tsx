@@ -28,7 +28,10 @@ export function PublicTvRoute({ eventPin }: PublicTvRouteProps) {
       try {
         const db = getDb();
         if (!db) throw new Error('Não foi possível conectar ao evento.');
-        let loadedEvent = await fetchEventByPinFromServer(db, eventPin);
+        const directEvent = await fetchEventByPinFromServer(db, eventPin);
+        let loadedEvent: TournamentEvent | null = directEvent
+          ? directEvent as unknown as TournamentEvent
+          : null;
         if (!loadedEvent) {
           const candidates = await fetchAdminEvents(db);
           loadedEvent = candidates.find((candidate) => candidate.pin?.trim().toLocaleUpperCase('pt-BR') === eventPin.trim().toLocaleUpperCase('pt-BR')) || null;
@@ -39,7 +42,7 @@ export function PublicTvRoute({ eventPin }: PublicTvRouteProps) {
         }
         if (!loadedEvent) throw new Error(`Evento não encontrado para “${eventPin}”. Confira o PIN/nome ou gere o link pelo botão TV ao vivo do evento.`);
         if (!isMounted) return;
-        setEvent(loadedEvent as TournamentEvent);
+        setEvent(loadedEvent);
         setIsLoading(false);
         unsubscribe = subscribeEventByPin(db, loadedEvent.pin, (updatedEvent) => {
           if (isMounted) setEvent(updatedEvent as TournamentEvent);
