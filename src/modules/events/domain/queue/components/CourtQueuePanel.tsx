@@ -24,8 +24,10 @@ import { QueueMatchCard } from './QueueMatchCard';
 import { getQueueCategoryColors } from '../utils/queueCategoryColors';
 import { useUI } from '@modules/ui';
 import { getCourtColors } from '../../../../../constants';
-import { Clock, Hourglass, PowerOff, RotateCw } from 'lucide-react';
+import { Clock, Hourglass, PowerOff, QrCode, RotateCw, X } from 'lucide-react';
 import { resolveCourtMinutes } from '../../rules/eventMatchRules';
+import { QRCodeSVG } from 'qrcode.react';
+import { buildPublicTvUrl } from '../../../services/publicTvUrl';
 
 export interface CourtQueuePanelProps {
   event: TournamentEvent;
@@ -73,6 +75,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const [savingCheckInKeys, setSavingCheckInKeys] = useState<Set<string>>(() => new Set());
   const [showCourtBoard, setShowCourtBoard] = useState(initialBoardOpen);
   const [isCourtBoardRotated, setIsCourtBoardRotated] = useState(false);
+  const [isTvQrOpen, setIsTvQrOpen] = useState(false);
   const { setModalConfig } = useUI();
 
   // Hook de leitura e estado reativo
@@ -266,6 +269,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
             </div>
             <div className="flex shrink-0 gap-2">
               <button type="button" onClick={() => setIsCourtBoardRotated((rotated) => !rotated)} title={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} aria-label={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} className="rounded-xl border border-slate-700 p-3 text-slate-200 hover:bg-slate-800"><RotateCw size={18} /></button>
+              <button type="button" onClick={() => setIsTvQrOpen(true)} title="Mostrar QR Code para abrir este painel" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-black text-slate-100 hover:bg-slate-700"><QrCode size={16} />TV ao vivo</button>
               <button type="button" onClick={() => { setShowCourtBoard(false); onCloseCourtBoard?.(); }} className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-3 text-sm font-black hover:bg-slate-700">
                 {boardCloseLabel === 'Fechar' && <PowerOff size={16} />}
                 {boardCloseLabel}
@@ -330,6 +334,25 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
         </section>,
         document.body
       )}
+
+      {isTvQrOpen && createPortal((() => {
+        const tvUrl = buildPublicTvUrl(event.pin);
+        return (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/80 p-4" role="dialog" aria-modal="true" aria-labelledby="public-tv-qr-title">
+            <div className="w-full max-w-sm rounded-3xl bg-white p-5 text-center text-slate-900 shadow-2xl">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 id="public-tv-qr-title" className="text-lg font-black">TV ao vivo</h2>
+                <button type="button" onClick={() => setIsTvQrOpen(false)} className="rounded-xl bg-slate-100 p-2 text-slate-600 hover:bg-slate-200" aria-label="Fechar QR Code"><X size={18} /></button>
+              </div>
+              <p className="mb-4 text-sm font-semibold text-slate-500">Leia o QR Code para abrir o painel sem cadastro no MyPlacar.</p>
+              <div className="mx-auto inline-flex rounded-2xl border border-slate-200 bg-white p-3">
+                <QRCodeSVG value={tvUrl} size={232} level="M" includeMargin />
+              </div>
+              <p className="mt-3 break-all text-[10px] font-semibold text-slate-400">{tvUrl}</p>
+            </div>
+          </div>
+        );
+      })(), document.body)}
 
       {/* 2. Grid de Quadras */}
       {queue.courtStates.length > 0 && (

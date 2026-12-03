@@ -9,6 +9,7 @@ const AuthRoute = lazy(() => import('./AuthRoute.tsx').then(m => ({ default: m.A
 const PublicScoreboardRoute = lazy(() => import('./PublicScoreboardRoute.tsx').then(m => ({ default: m.PublicScoreboardRoute })));
 const EventDetailRoute = lazy(() => import('./EventDetailRoute.tsx').then(m => ({ default: m.EventDetailRoute })));
 const QueueOnlyRoute = lazy(() => import('./QueueOnlyRoute.tsx').then(m => ({ default: m.QueueOnlyRoute })));
+const PublicTvRoute = lazy(() => import('./PublicTvRoute.tsx').then(m => ({ default: m.PublicTvRoute })));
 const SpectatorScreen = lazy(() => import('@modules/live/screens/SpectatorScreen.tsx').then(m => ({ default: m.SpectatorScreen })));
 const LocationScreen = lazy(() => import('@modules/history/screens/LocationScreen').then(m => ({ default: m.LocationScreen })));
 const TournamentsScreen = lazy(() => import('@modules/events').then(m => ({ default: m.TournamentsScreen })));
@@ -24,6 +25,7 @@ import { NavigationDrawer } from '@app/shell/NavigationDrawer';
 import { LogViewer } from '@app/shell/LogViewer';
 import { AppModal } from '@app/shell/AppModal';
 import type { UserProfile } from '@modules/auth';
+import { buildPublicTvUrl } from '@modules/events/services/publicTvUrl';
 import type { TournamentEvent, EventRegistration } from '@modules/events';
 import type { MatchHistoryItem } from '@modules/history/types';
 import { type AdminTab, type Tab } from '../types.ts';
@@ -262,6 +264,9 @@ export const AppScreenRouter: React.FC<AppScreenRouterProps> = ({
           <p className="mt-4 text-xs font-black uppercase tracking-widest text-slate-400 animate-pulse">Carregando...</p>
         </div>
       }>
+        {currentScreen === 'public-tv' && new URLSearchParams(window.location.search).get('tv') && (
+          <PublicTvRoute eventPin={new URLSearchParams(window.location.search).get('tv')!.trim().toUpperCase()} />
+        )}
         {currentScreen === 'spectator' && (spectatorMatchId || spectatorPin) && (
           <SpectatorScreen matchId={spectatorMatchId || ''} spectatorPin={spectatorPin || ''} onExit={handleExitSpectator} />
         )}
@@ -449,6 +454,9 @@ export const AppScreenRouter: React.FC<AppScreenRouterProps> = ({
             onSelectQueueEvent={ev => {
               setQueueOnlyEventPin(ev.pin.toUpperCase());
               handleSelectEvent(ev as unknown as TournamentEvent);
+            }}
+            onOpenPublicTv={(pin) => {
+              window.location.assign(buildPublicTvUrl(pin));
             }}
             onSelectAdminEvent={(ev) => {
               try {

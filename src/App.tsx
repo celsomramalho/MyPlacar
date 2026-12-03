@@ -75,7 +75,7 @@ const AppContent: React.FC = () => {
 
 
   // Mantém a tela acesa enquanto o placar estiver visível
-  useWakeLock(currentScreen === 'scoreboard' || currentScreen === 'public-scoreboard');
+  useWakeLock(currentScreen === 'scoreboard' || currentScreen === 'public-scoreboard' || currentScreen === 'public-tv');
 
   useOnlineSync({
     onOnline: () => {},

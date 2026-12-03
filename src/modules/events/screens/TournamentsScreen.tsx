@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Search, Trophy, Calendar, Ticket, Loader2, ChevronRight, Menu, MapPin, Zap, X, Bell, ShieldCheck, Gavel, ClipboardCheck } from 'lucide-react';
+import { Search, Trophy, Calendar, Ticket, Loader2, ChevronRight, Menu, MapPin, Zap, X, Bell, ShieldCheck, Gavel, ClipboardCheck, Radio } from 'lucide-react';
 import { getDb, updateEvent, saveEventEntry } from '@infra/firebase';
 import type { Firestore } from 'firebase/firestore';
 import { fetchActiveEvents } from '../services/fetchActiveEvents';
@@ -27,9 +27,13 @@ interface Props {
   onRefreshRegistrations?: () => Promise<void> | void;
   onRegisterReplayTour?: (replayFn: () => void) => void;
   onProfileSync?: (updates: { phone?: string; gender?: 'M' | 'F' }) => void;
+  onOpenPublicTv?: (eventPin: string) => void;
 }
 
-export const TournamentsScreen: React.FC<Props> = ({ registrations, onJoin, onSelectEvent, onSelectAdminEvent, onSelectQueueEvent, onOpenMenu, userProfile, onOpenCommunications, unreadCount = 0, onRefreshRegistrations, onRegisterReplayTour, onProfileSync }) => {
+const eventHasLiveCourtMatch = (event: TournamentEvent) =>
+  (event.matches || []).some((match) => match.status === 'live' && Boolean(match.court?.trim()));
+
+export const TournamentsScreen: React.FC<Props> = ({ registrations, onJoin, onSelectEvent, onSelectAdminEvent, onSelectQueueEvent, onOpenMenu, userProfile, onOpenCommunications, unreadCount = 0, onRefreshRegistrations, onRegisterReplayTour, onProfileSync, onOpenPublicTv }) => {
   const isWatch = isWatchDevice();
   const [pinInput, setPinInput] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -343,10 +347,18 @@ export const TournamentsScreen: React.FC<Props> = ({ registrations, onJoin, onSe
   }, [registrations, directRegistrationPins, activeEventPins]);
 
   const normalizedSearch = pinInput.trim().toLowerCase();
+  const liveEvents = useMemo(() => activeEvents.filter((ev) => {
+    if (!eventHasLiveCourtMatch(ev)) return false;
+    const pin = ev.pin.trim().toUpperCase();
+    if (registeredPins.has(pin) || adminEventPins.has(pin)) return false;
+    if (!normalizedSearch) return true;
+    return ev.name?.toLowerCase().includes(normalizedSearch) || ev.pin?.toLowerCase().includes(normalizedSearch);
+  }), [activeEvents, adminEventPins, normalizedSearch, registeredPins]);
 
   // Torneios disponíveis: inscrições abertas onde o usuário não possui inscrição ativa
   const availableEvents = useMemo(() => {
     return activeEvents.filter((ev) => {
+      if (eventHasLiveCourtMatch(ev)) return false;
       const eventPin = ev.pin.trim().toUpperCase();
       const isNotRegistered = !registeredPins.has(eventPin);
       const isNotAlreadyListed = !adminEventPins.has(eventPin);
@@ -449,7 +461,7 @@ export const TournamentsScreen: React.FC<Props> = ({ registrations, onJoin, onSe
             <h3 className="text-sm font-black text-black tracking-tight">Localizar torneios</h3>
           </div>
           {(() => {
-            const resultCount = availableEvents.length + filteredRegistrations.length;
+            const resultCount = availableEvents.length + liveEvents.length + filteredRegistrations.length;
             const hasQuery = pinInput.trim().length > 0;
             const hasResults = resultCount > 0;
             const searchStyles = getSearchInputStyles({
@@ -495,6 +507,31 @@ export const TournamentsScreen: React.FC<Props> = ({ registrations, onJoin, onSe
             );
           })()}
         </div>
+
+        {liveEvents.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center gap-2 px-1">
+              <Radio size={17} className="text-emerald-600" />
+              <h3 className="text-sm font-black text-black tracking-tight">Eventos com partidas em quadra</h3>
+            </div>
+            <div className="space-y-2">
+              {liveEvents.map((ev) => {
+                const courtCount = new Set((ev.matches || []).filter((match) => match.status === 'live' && match.court?.trim()).map((match) => match.court!.trim())).size;
+                return (
+                  <div key={ev.pin} className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-white p-3.5 shadow-sm">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black text-slate-900">{ev.name}</p>
+                      <p className="mt-0.5 text-[11px] font-bold text-slate-500">{courtCount} {courtCount === 1 ? 'quadra com partida' : 'quadras com partidas'} · PIN {ev.pin}</p>
+                    </div>
+                    <button type="button" onClick={() => onOpenPublicTv?.(ev.pin)} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#0f172a] px-3 py-2.5 text-xs font-black text-white shadow-sm hover:bg-slate-800">
+                      <Radio size={14} /> Painel para TV
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* TORNEIOS DISPONÍVEIS */}
         <div className="space-y-4">

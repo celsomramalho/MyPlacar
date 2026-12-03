@@ -8,6 +8,8 @@ export const getInitialScreen = (): Screen => {
     const _viewMode = new URLSearchParams(window.location.search).get('viewMode');
     const _viewPin = new URLSearchParams(window.location.search).get('viewPin');
     const _viewMatch = new URLSearchParams(window.location.search).get('viewMatch');
+    const tvPin = new URLSearchParams(window.location.search).get('tv');
+    if (tvPin?.trim()) return 'public-tv';
     if (_viewPin && _viewMode === 'scoreboard') {
       return 'public-scoreboard';
     }
