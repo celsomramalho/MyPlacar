@@ -23,11 +23,12 @@ import { CourtCard } from './CourtCard';
 import { QueueMatchCard } from './QueueMatchCard';
 import { getQueueCategoryColors } from '../utils/queueCategoryColors';
 import { useUI } from '@modules/ui';
-import { getCourtColors } from '../../../../../constants';
+import { getCourtColors, SPORT_LIST } from '../../../../../constants';
 import { Clock, Hourglass, PowerOff, QrCode, RotateCw, X } from 'lucide-react';
 import { resolveCourtMinutes } from '../../rules/eventMatchRules';
 import { QRCodeSVG } from 'qrcode.react';
 import { buildPublicTvUrl } from '../../../services/publicTvUrl';
+import { LazySportIcon } from '@shared/components/LazySportIcon';
 
 export interface CourtQueuePanelProps {
   event: TournamentEvent;
@@ -83,6 +84,8 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const today = getTodayDateStr();
   const pairsById = React.useMemo(() => new Map((event.pairs || []).map((pair) => [pair.id, pair])), [event.pairs]);
   const categoryColors = React.useMemo(() => getQueueCategoryColors(event.categories || []), [event.categories]);
+  const boardSportId = event.sportId || event.config?.sportType || '';
+  const boardSport = SPORT_LIST.find((sport) => sport.id === boardSportId);
 
   useEffect(() => {
     if (!showCourtBoard) return;
@@ -261,16 +264,24 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
             ? { position: 'fixed', top: '50%', left: '50%', width: '100dvh', height: '100dvw', transform: 'translate(-50%, -50%) rotate(90deg)', transformOrigin: 'center' }
             : { position: 'fixed', inset: 0 }}
         >
-          <header className="mx-auto mb-6 flex max-w-[1800px] items-center justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-400">● Ao vivo</p>
-              <h1 className="mt-1 truncate text-2xl font-black sm:text-4xl">{event.name || 'Partidas em quadra'}</h1>
-              <p className="mt-1 text-sm font-semibold text-slate-400">{queue.courtStates.filter((court) => court.activeMatch).length} partidas em andamento</p>
+          <header className="mx-auto mb-4 flex max-w-[1800px] flex-col items-stretch gap-2">
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="whitespace-nowrap text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">● Ao vivo</p>
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <h1 className="min-w-0 truncate text-xl font-black sm:text-3xl">{event.name || 'Partidas em quadra'}</h1>
+                {boardSport && (
+                  <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-300">
+                    <LazySportIcon sportId={boardSport.id} defaultIcon={boardSport.defaultIcon} className="h-6 w-6 rounded-full" />
+                    <span>{boardSport.name}</span>
+                  </div>
+                )}
+              </div>
+              <p className="whitespace-nowrap text-xs font-semibold text-slate-400">{queue.courtStates.filter((court) => court.activeMatch).length} partidas em andamento</p>
             </div>
-            <div className="flex shrink-0 gap-2">
-              <button type="button" onClick={() => setIsCourtBoardRotated((rotated) => !rotated)} title={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} aria-label={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} className="rounded-xl border border-slate-700 p-3 text-slate-200 hover:bg-slate-800"><RotateCw size={18} /></button>
-              <button type="button" onClick={() => setIsTvQrOpen(true)} title="Mostrar QR Code para abrir este painel" className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-black text-slate-100 hover:bg-slate-700"><QrCode size={16} />TV ao vivo</button>
-              <button type="button" onClick={() => { setShowCourtBoard(false); onCloseCourtBoard?.(); }} className="inline-flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-3 text-sm font-black hover:bg-slate-700">
+            <div className="flex flex-nowrap items-center gap-2">
+              <button type="button" onClick={() => setIsCourtBoardRotated((rotated) => !rotated)} title={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} aria-label={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800"><RotateCw size={18} /></button>
+              <button type="button" onClick={() => setIsTvQrOpen(true)} title="Mostrar QR Code para abrir este painel" className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-black text-slate-100 hover:bg-slate-700"><QrCode size={16} />TV ao vivo</button>
+              <button type="button" onClick={() => { setShowCourtBoard(false); onCloseCourtBoard?.(); }} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-800 px-3 text-xs font-black hover:bg-slate-700">
                 {boardCloseLabel === 'Fechar' && <PowerOff size={16} />}
                 {boardCloseLabel}
               </button>

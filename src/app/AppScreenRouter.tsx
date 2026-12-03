@@ -26,6 +26,7 @@ import { LogViewer } from '@app/shell/LogViewer';
 import { AppModal } from '@app/shell/AppModal';
 import type { UserProfile } from '@modules/auth';
 import { buildPublicTvUrl } from '@modules/events/services/publicTvUrl';
+import { getPublicTvPin } from './appNavigation';
 import type { TournamentEvent, EventRegistration } from '@modules/events';
 import type { MatchHistoryItem } from '@modules/history/types';
 import { type AdminTab, type Tab } from '../types.ts';
@@ -148,6 +149,7 @@ export const AppScreenRouter: React.FC<AppScreenRouterProps> = ({
   const [showLogViewer, setShowLogViewer] = useState(false);
   const [initialConfirmDeleteJudge, setInitialConfirmDeleteJudge] = useState(false);
   const [queueOnlyEventPin, setQueueOnlyEventPin] = useState<string | null>(null);
+  const publicTvPin = getPublicTvPin();
 
   const isAdmin = userProfile.isAdmin === true;
   const offlineAllowedScreens = currentScreen === 'scoreboard' || currentScreen === 'new-game' || currentScreen === 'settings';
@@ -264,8 +266,8 @@ export const AppScreenRouter: React.FC<AppScreenRouterProps> = ({
           <p className="mt-4 text-xs font-black uppercase tracking-widest text-slate-400 animate-pulse">Carregando...</p>
         </div>
       }>
-        {currentScreen === 'public-tv' && new URLSearchParams(window.location.search).get('tv') && (
-          <PublicTvRoute eventPin={new URLSearchParams(window.location.search).get('tv')!} />
+        {currentScreen === 'public-tv' && publicTvPin && (
+          <PublicTvRoute eventPin={publicTvPin} />
         )}
         {currentScreen === 'spectator' && (spectatorMatchId || spectatorPin) && (
           <SpectatorScreen matchId={spectatorMatchId || ''} spectatorPin={spectatorPin || ''} onExit={handleExitSpectator} />
