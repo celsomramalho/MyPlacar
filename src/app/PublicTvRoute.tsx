@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { TournamentEvent } from '@modules/events/types';
 import { CourtQueuePanel } from '@modules/events/domain/queue';
 import { getDb, fetchEventByPinFromServer, subscribeEventByPin } from '@infra/firebase';
+import { fetchAdminEvents } from '@infra/firebase/adminEvents';
 import { Radio } from 'lucide-react';
 
 interface PublicTvRouteProps {
@@ -21,12 +22,14 @@ export function PublicTvRoute({ eventPin }: PublicTvRouteProps) {
       try {
         const db = getDb();
         if (!db) throw new Error('Não foi possível conectar ao evento.');
-        const loadedEvent = await fetchEventByPinFromServer(db, eventPin);
+        const loadedEvent = await fetchEventByPinFromServer(db, eventPin)
+          || (await fetchAdminEvents(db)).find((candidate) => candidate.pin?.trim().toLocaleUpperCase('pt-BR') === eventPin.trim().toLocaleUpperCase('pt-BR'))
+          || null;
         if (!loadedEvent) throw new Error('Evento não encontrado. Confira o link do painel.');
         if (!isMounted) return;
         setEvent(loadedEvent as TournamentEvent);
         setIsLoading(false);
-        unsubscribe = subscribeEventByPin(db, eventPin, (updatedEvent) => {
+        unsubscribe = subscribeEventByPin(db, loadedEvent.pin, (updatedEvent) => {
           if (isMounted) setEvent(updatedEvent as TournamentEvent);
         });
       } catch (loadError) {

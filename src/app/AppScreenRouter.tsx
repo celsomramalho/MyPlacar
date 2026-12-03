@@ -265,7 +265,7 @@ export const AppScreenRouter: React.FC<AppScreenRouterProps> = ({
         </div>
       }>
         {currentScreen === 'public-tv' && new URLSearchParams(window.location.search).get('tv') && (
-          <PublicTvRoute eventPin={new URLSearchParams(window.location.search).get('tv')!.trim().toUpperCase()} />
+          <PublicTvRoute eventPin={new URLSearchParams(window.location.search).get('tv')!} />
         )}
         {currentScreen === 'spectator' && (spectatorMatchId || spectatorPin) && (
           <SpectatorScreen matchId={spectatorMatchId || ''} spectatorPin={spectatorPin || ''} onExit={handleExitSpectator} />
