@@ -17,11 +17,7 @@ const escapeHtml = (value: unknown): string =>
 
 const entryLabel = (entry?: TournamentEntry) => entry?.nickname || entry?.name || 'A definir';
 
-const pairLabel = (pair: TournamentPair) => {
-  const names = [entryLabel(pair.p1), entryLabel(pair.p2)].join(' & ');
-  const code = pair.teamCode || (pair.teamNumber ? `Time ${pair.teamNumber}` : '');
-  return code ? `${code} - ${names}` : names;
-};
+const checkInMarker = '<svg class="calc-checkin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg>';
 
 /** Renderiza a apuração manual em páginas para ser anexada à súmula de partidas. */
 export const renderCategoryCalculationPagesHtml = (
@@ -29,7 +25,8 @@ export const renderCategoryCalculationPagesHtml = (
   category: EventCategory,
   entries: TournamentEntry[],
   pairs: TournamentPair[],
-  matches: TournamentMatch[]
+  matches: TournamentMatch[],
+  tieBreakCriteria: string[] = []
 ): string[] => {
   const scoreTarget = category.scoreTarget || event.scoreTarget || 'Inscrito';
   const isSuper8 = (event.eventType || '').toLowerCase().includes('super 8');
@@ -38,17 +35,23 @@ export const renderCategoryCalculationPagesHtml = (
       .map((match) => match.phase?.match(/(?:rodada|_r)(\d+)/i)?.[1])
       .filter((round): round is string => Boolean(round))
   ).size;
+  const compareNames = (a: string, b: string) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' });
   const roster = scoreTarget === 'Time'
-    ? pairs.map((pair, index) => ({
-        code: pair.teamCode || `T${pair.teamNumber || index + 1}`,
-        name: pairLabel(pair),
+    ? [...pairs].sort((a, b) =>
+        compareNames(entryLabel(a.p1), entryLabel(b.p1)) || compareNames(entryLabel(a.p2), entryLabel(b.p2))
+      ).map((pair, index) => ({
+        code: pair.teamCode?.trim().match(/^(\d+)/)?.[1] || (pair.teamNumber ? String(pair.teamNumber).padStart(3, '0') : `T${index + 1}`),
+        prefix: '',
+        athletes: [entryLabel(pair.p1), ...(pair.p2 ? [entryLabel(pair.p2)] : [])],
       }))
-    : entries.map((entry, index) => ({
+    : [...entries].sort((a, b) => compareNames(entryLabel(a), entryLabel(b))).map((entry, index) => ({
         code: entry.registrationId ? `I${entry.registrationId}` : `I${index + 1}`,
-        name: entryLabel(entry),
+        prefix: '',
+        athletes: [entryLabel(entry)],
       }));
 
-  const rowsPerPage = 17;
+  // Reserva espaço para os critérios e a folha de anotação de desempate na primeira página.
+  const rowsPerPage = 10;
   const rosterPages: Array<typeof roster> = [];
   for (let index = 0; index < roster.length; index += rowsPerPage) {
     rosterPages.push(roster.slice(index, index + rowsPerPage));
@@ -60,23 +63,30 @@ export const renderCategoryCalculationPagesHtml = (
       const victoryMarks = isSuper8 && roundCount > 0
         ? `<div class="win-circles">${Array.from({ length: roundCount }, () => '<span class="calc-circle"></span>').join('')}</div>`
         : '';
+      const rosterNames = item.athletes.map((name, index) => `${index > 0 ? '<span class="checkin-join">&amp;</span>' : ''}<span class="checkin-person">${checkInMarker}<span>${escapeHtml(name)}</span></span>`).join('');
       return `<tr>
-        <td>${escapeHtml(item.code)}</td><td>${escapeHtml(item.name)}</td><td>${victoryMarks}</td>
+        <td>${escapeHtml(item.code)}</td><td><div class="checkin-roster">${item.prefix ? `<span class="checkin-prefix">${escapeHtml(item.prefix)}</span>` : ''}${rosterNames}</div></td><td>${victoryMarks}</td>
         ${Array.from({ length: 9 }, () => '<td></td>').join('')}
       </tr>`;
     }).join('');
 
     return `<section class="calculation-sheet">
       <h2>Apuração manual da classificação${pageIndex > 0 ? ' - continuação' : ''}</h2>
-      <p class="calculation-meta">${escapeHtml(event.name)} · ${escapeHtml(category.name)} · Pontuação por <b>${escapeHtml(scoreTarget)}</b></p>
-      ${pageIndex === 0 ? `<div class="calculation-instructions"><b>Como apurar:</b> ${isSuper8 && roundCount > 0 ? `marque um círculo na coluna Vitórias para cada rodada vencida (há ${roundCount} rodadas). Se todos disputarem todas as rodadas, os círculos vazios representam derrotas.` : 'registre as vitórias na coluna correspondente.'} Saldo de games e sets = pró menos contra. Preencha uma linha por ${scoreTarget === 'Time' ? 'time' : 'inscrito'}.</div>` : ''}
+      <p class="calculation-meta">${escapeHtml(event.name)} · ${escapeHtml(category.name)}${category.abbreviation ? ` (${escapeHtml(category.abbreviation)})` : ''} · Pontuação por <b>${escapeHtml(scoreTarget)}</b></p>
+      ${pageIndex === 0 ? `<div class="calculation-instructions"><b>Como apurar:</b> assinale o ícone ao lado do nome de cada atleta presente para marcar o check-in. ${isSuper8 && roundCount > 0 ? `Marque um círculo na coluna Vitórias para cada rodada vencida (há ${roundCount} rodadas). Se todos disputarem todas as rodadas, os círculos vazios representam derrotas.` : 'Registre as vitórias na coluna correspondente.'} Saldo de games e sets = pró menos contra. Preencha uma linha por ${scoreTarget === 'Time' ? 'time' : 'inscrito'}.</div>` : ''}
       <table class="calculation-standings"><thead><tr>
-        <th>Código</th><th>${scoreTarget === 'Time' ? 'Time' : 'Inscrito'}</th>
-        <th>Vitórias${isSuper8 && roundCount > 0 ? `<br><small>${roundCount} círculos = rodadas</small>` : ''}</th>
+        <th>Código</th><th><span class="checkin-heading">${scoreTarget === 'Time' ? 'Time' : 'Inscrito'} <span>(+ check-in ${checkInMarker})</span></span></th>
+        <th>Vitórias</th>
         <th>Games pró</th><th>Games contra</th><th>Saldo games</th>
         <th>Vitórias confronto direto</th><th>Saldo games confronto direto</th><th>% games pró</th>
         <th>Sets pró</th><th>Sets contra</th><th>Saldo sets</th>
       </tr></thead><tbody>${rows || '<tr><td colspan="12">Nenhum participante encontrado nesta categoria.</td></tr>'}</tbody></table>
+      ${pageIndex === 0 && tieBreakCriteria.length > 0 ? `<section class="calculation-tie-break">
+        <h3>Critérios de desempate</h3>
+        <ol>${tieBreakCriteria.map((criterion) => `<li>${escapeHtml(criterion)}</li>`).join('')}</ol>
+        <div class="tie-break-note"><b>Como conferir:</b> na pontuação individual, quando exatamente dois participantes permanecem empatados após vitórias, saldo geral e games pró, compare primeiro as vitórias entre eles; persistindo o empate, compare o saldo de games desses confrontos. Anote a posição final e os valores considerados.</div>
+        <table class="tie-break-log"><thead><tr><th>Posição</th><th>Participante / time</th><th>Critério aplicado</th><th>Valor considerado</th></tr></thead><tbody>${Array.from({ length: 8 }, () => '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
+      </section>` : ''}
     </section>`;
   });
 };

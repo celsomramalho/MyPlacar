@@ -397,7 +397,10 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
 
   // ─── 3. Partidas pendentes ────────────────────────────────────────────────
 
-  const pendingMatches = allMatches.filter((m) => m.status !== 'finished' && m.status !== 'live');
+  // Registros antigos podem estar marcados como live sem quadra; continuam na fila como aguardando.
+  const pendingMatches = allMatches.filter((m) =>
+    m.status !== 'finished' && !(m.status === 'live' && Boolean(m.court?.trim()))
+  );
 
   // ─── 4. Ordenação por prioridade, alternando categorias e chaves ──────────
 

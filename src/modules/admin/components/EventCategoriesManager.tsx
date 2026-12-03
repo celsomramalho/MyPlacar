@@ -1297,9 +1297,11 @@ export const EventCategoriesManager: React.FC<Props> = ({
           {categories
             .filter((cat) => !selectedCategoryId || cat.id === selectedCategoryId)
             .map((cat) => {
-            const inscritosCount = entries.filter((e) =>
-              e.categoryIds?.includes(cat.id)
-            ).length;
+            const categoryRegistrations = entries.filter((entry) => entry.categoryIds?.includes(cat.id));
+            const inscritosCount = categoryRegistrations.length;
+            const ativosCount = categoryRegistrations.filter((entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado').length;
+            const canceladosCount = categoryRegistrations.filter((entry) => entry.paymentStatus === 'Cancelado').length;
+            const desativadosCount = categoryRegistrations.filter((entry) => entry.disabled && entry.paymentStatus !== 'Cancelado').length;
             const timesCount = pairs.filter((p) =>
               p.categoryId === cat.id || (!p.categoryId && (p.p1.categoryIds?.includes(cat.id) || p.p2.categoryIds?.includes(cat.id)))
             ).length;
@@ -1318,6 +1320,9 @@ export const EventCategoriesManager: React.FC<Props> = ({
                   isReadOnly={isReadOnly}
                   categoryPanelView={categoryPanelView}
                   inscritosCount={inscritosCount}
+                  ativosCount={ativosCount}
+                  canceladosCount={canceladosCount}
+                  desativadosCount={desativadosCount}
                   timesCount={timesCount}
                   partidasCount={partidasCount}
                   onOpenPanel={openCategoryPanel}

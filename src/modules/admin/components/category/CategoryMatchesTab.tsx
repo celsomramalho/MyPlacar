@@ -81,7 +81,7 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
 
   const liveMatches = useMemo(() => {
     return rawFilteredMatches
-      .filter((m) => m.status === 'live')
+      .filter((m) => m.status === 'live' && Boolean(m.court?.trim()))
       .sort((a, b) => {
         const courtA = a.court || '';
         const courtB = b.court || '';
@@ -93,7 +93,7 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
   }, [rawFilteredMatches]);
 
   const waitingMatches = useMemo(() => {
-    const waiting = rawFilteredMatches.filter((m) => m.status === 'waiting');
+    const waiting = rawFilteredMatches.filter((m) => m.status === 'waiting' || (m.status === 'live' && !m.court?.trim()));
     return waiting.sort((a, b) => {
       const posA = queuePosByMatchId?.get(a.id);
       const posB = queuePosByMatchId?.get(b.id);

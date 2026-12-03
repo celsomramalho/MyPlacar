@@ -10,6 +10,9 @@ export interface CategoryAccordionItemProps {
   isReadOnly: boolean;
   categoryPanelView: 'entries' | 'teams' | 'matches' | null;
   inscritosCount: number;
+  ativosCount: number;
+  canceladosCount: number;
+  desativadosCount: number;
   timesCount: number;
   partidasCount: number;
   onOpenPanel: (catId: string, view: 'entries' | 'teams' | 'matches') => void;
@@ -23,6 +26,9 @@ export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
   isReadOnly,
   categoryPanelView,
   inscritosCount,
+  ativosCount,
+  canceladosCount,
+  desativadosCount,
   timesCount,
   partidasCount,
   onOpenPanel,
@@ -104,7 +110,7 @@ export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
       </div>
 
       {/* Contadores da categoria */}
-      <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
         <button
           type="button"
           onClick={(event) => {
@@ -118,7 +124,16 @@ export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
           }`}
         >
           <Users size={11} className="text-emerald-500" />
-          <span>{inscritosCount} inscritos</span>
+          <span className="flex flex-col items-start leading-tight">
+  <span className="text-violet-600">{inscritosCount} inscritos</span>
+  {(canceladosCount > 0 || desativadosCount > 0) && (
+    <span className="text-[9px] font-bold text-slate-400">
+      <span className="text-emerald-600">{ativosCount} ativos</span>
+      {canceladosCount > 0 && <> · <span className="text-red-600">{canceladosCount} cancelado{canceladosCount === 1 ? '' : 's'}</span></>}
+      {desativadosCount > 0 && <> · <span className="text-slate-500">{desativadosCount} desativado{desativadosCount === 1 ? '' : 's'}</span></>}
+    </span>
+  )}
+</span>
         </button>
         <button
           type="button"

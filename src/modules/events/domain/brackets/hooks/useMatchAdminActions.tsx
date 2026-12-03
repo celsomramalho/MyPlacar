@@ -421,7 +421,6 @@ export function useMatchAdminActions({
       let setsWon1 = 0;
       let setsWon2 = 0;
       const resultParts: string[] = [];
-      let hasAnyScore = false;
 
       currentScores.forEach((s) => {
         if (
@@ -431,7 +430,6 @@ export function useMatchAdminActions({
           s.p2 !== undefined
         ) {
           resultParts.push(`${s.p1}/${s.p2}`);
-          hasAnyScore = true;
           const n1 = Number(s.p1);
           const n2 = Number(s.p2);
           const rules = getRulesForPhase(m.phase);
@@ -442,14 +440,13 @@ export function useMatchAdminActions({
             setsWon2 += 1;
           }
         } else if (s.p1 !== null || s.p2 !== null || (s.gameP1 && s.gameP1 !== '0') || (s.gameP2 && s.gameP2 !== '0')) {
-          hasAnyScore = true;
         }
       });
 
       let status: 'waiting' | 'live' | 'finished' =
         m.status === 'finished'
           ? 'finished'
-          : m.court || hasAnyScore
+          : m.court
             ? 'live'
             : 'waiting';
       let winnerPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.winnerPairId;
@@ -535,7 +532,6 @@ export function useMatchAdminActions({
       let setsWon1 = 0;
       let setsWon2 = 0;
       const resultParts: string[] = [];
-      let hasAnyScore = false;
 
       currentScores.forEach((s) => {
         if (
@@ -545,7 +541,6 @@ export function useMatchAdminActions({
           s.p2 !== undefined
         ) {
           resultParts.push(`${s.p1}/${s.p2}`);
-          hasAnyScore = true;
           const n1 = Number(s.p1);
           const n2 = Number(s.p2);
           const rules = getRulesForPhase(m.phase);
@@ -556,14 +551,13 @@ export function useMatchAdminActions({
             setsWon2 += 1;
           }
         } else if (s.p1 !== null || s.p2 !== null || (s.gameP1 && s.gameP1 !== '0') || (s.gameP2 && s.gameP2 !== '0')) {
-          hasAnyScore = true;
         }
       });
 
       let status: 'waiting' | 'live' | 'finished' =
         m.status === 'finished'
           ? 'finished'
-          : m.court || hasAnyScore
+          : m.court
             ? 'live'
             : 'waiting';
       let winnerPairId: string | undefined = m.scoreCorrectionOpen ? undefined : m.winnerPairId;
@@ -633,8 +627,8 @@ export function useMatchAdminActions({
         ...m,
         scores: Array.from({ length: m.scores?.length || rules.setsCount }, () => ({ p1: 0, p2: 0, gameP1: '0', gameP2: '0' })),
         result: '',
-        status: m.court || m.status === 'live' ? 'live' as const : 'waiting' as const,
-        startedAt: m.court || m.status === 'live' ? nowIso : undefined,
+        status: m.court ? 'live' as const : 'waiting' as const,
+        startedAt: m.court ? nowIso : undefined,
         finishedAt: undefined,
         durationMinutes: undefined,
         winnerPairId: undefined,

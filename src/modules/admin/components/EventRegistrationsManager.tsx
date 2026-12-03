@@ -53,7 +53,7 @@ export const EventRegistrationsManager: React.FC<Props> = ({
   const categories = event.categories || [];
 
   const [searchName, setSearchName] = useState('');
-  const [registrationGroup, setRegistrationGroup] = useState<'all' | 'confirmed' | 'awaiting' | 'pre' | 'inactive'>('confirmed');
+  const [registrationGroup, setRegistrationGroup] = useState<'all' | 'confirmed' | 'awaiting' | 'pre' | 'inactive'>('all');
   const [isAdding, setIsAdding] = useState(false);
   const [editingPin, setEditingPin] = useState<string | null>(null);
   const [expandedRegistrationEmail, setExpandedRegistrationEmail] = useState<string | null>(
@@ -71,6 +71,18 @@ export const EventRegistrationsManager: React.FC<Props> = ({
   const isConfirmedEntry = (entry: TournamentEntry) =>
     entry.paymentStatus === 'Confirmado' || entry.paymentStatus === 'Pago' || entry.paymentStatus === 'Isento' ||
     ((event.registrationFee ?? 0) === 0 && (event.extraCategoryFee ?? 0) === 0 && entry.paymentStatus !== 'Cancelado');
+  const getRegistrationGroup = (entry: TournamentEntry): 'awaiting' | 'pre' | 'confirmed' | 'inactive' => {
+    if (entry.disabled || entry.paymentStatus === 'Cancelado') return 'inactive';
+    if (isConfirmedEntry(entry)) return 'confirmed';
+    return hasReceipt(entry) ? 'awaiting' : 'pre';
+  };
+  const registrationGroupOrder = ['awaiting', 'pre', 'confirmed', 'inactive'] as const;
+  const registrationGroupPresentation = {
+    awaiting: { label: 'Ag. confirmação', classes: 'border-amber-200 bg-amber-50 text-amber-800' },
+    pre: { label: 'Pré-inscritos', classes: 'border-sky-200 bg-sky-50 text-sky-800' },
+    confirmed: { label: 'Confirmados', classes: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
+    inactive: { label: 'Cancel./desat.', classes: 'border-slate-200 bg-slate-100 text-slate-700' },
+  } as const;
   const registrationGroupCounts = {
     confirmed: activeRegistrationEntries.filter(isConfirmedEntry).length,
     awaiting: activeRegistrationEntries.filter((entry) => !isConfirmedEntry(entry) && hasReceipt(entry)).length,
@@ -93,38 +105,45 @@ export const EventRegistrationsManager: React.FC<Props> = ({
       if (registrationGroup === 'awaiting') return !isConfirmedEntry(entry) && hasReceipt(entry);
       return !isConfirmedEntry(entry) && !hasReceipt(entry);
     });
-    if (!searchName.trim()) return groupEntries;
-    const term = searchName.toLowerCase().trim();
-    const cleanNumericTerm = term.replace(/^[#0]+/, '') || term;
+    let matchingEntries = groupEntries;
+    if (searchName.trim()) {
+      const term = searchName.toLowerCase().trim();
+      const cleanNumericTerm = term.replace(/^[#0]+/, '') || term;
 
-    // Se o admin colou o identificador Pix completo (ex: 1super8peleI0002P1)
-    const txidMatch = term.match(/i(\d+)p/i);
-    const txidRegNum = txidMatch ? txidMatch[1].replace(/^0+/, '') : null;
+      // Se o admin colou o identificador Pix completo (ex: 1super8peleI0002P1)
+      const txidMatch = term.match(/i(\d+)p/i);
+      const txidRegNum = txidMatch ? txidMatch[1].replace(/^0+/, '') : null;
 
-    return groupEntries.filter((e) => {
-      const regId = e.registrationId;
-      const regIdStr = regId != null ? String(regId) : '';
-      const formattedRegId = formatRegistrationId(regId).toLowerCase();
+      matchingEntries = groupEntries.filter((e) => {
+        const regId = e.registrationId;
+        const regIdStr = regId != null ? String(regId) : '';
+        const formattedRegId = formatRegistrationId(regId).toLowerCase();
 
-      const matchesRegId =
-        Boolean(regIdStr && (
-          regIdStr === term ||
-          regIdStr === cleanNumericTerm ||
-          formattedRegId === term ||
-          formattedRegId.includes(term) ||
-          (txidRegNum && (regIdStr === txidRegNum || formattedRegId.includes(txidRegNum)))
-        ));
+        const matchesRegId =
+          Boolean(regIdStr && (
+            regIdStr === term ||
+            regIdStr === cleanNumericTerm ||
+            formattedRegId === term ||
+            formattedRegId.includes(term) ||
+            (txidRegNum && (regIdStr === txidRegNum || formattedRegId.includes(txidRegNum)))
+          ));
 
-      return (
-        matchesRegId ||
-        (e.name || '').toLowerCase().includes(term) ||
-        (e.nickname || '').toLowerCase().includes(term) ||
-        (e.pin || '').toLowerCase().includes(term) ||
-        (e.email || '').toLowerCase().includes(term) ||
-        (e.phone || '').toLowerCase().includes(term) ||
-        (e.partnerName || '').toLowerCase().includes(term)
-      );
-    });
+        return (
+          matchesRegId ||
+          (e.name || '').toLowerCase().includes(term) ||
+          (e.nickname || '').toLowerCase().includes(term) ||
+          (e.pin || '').toLowerCase().includes(term) ||
+          (e.email || '').toLowerCase().includes(term) ||
+          (e.phone || '').toLowerCase().includes(term) ||
+          (e.partnerName || '').toLowerCase().includes(term)
+        );
+      });
+    }
+    if (registrationGroup !== 'all') return matchingEntries;
+    return matchingEntries
+      .map((entry, originalIndex) => ({ entry, originalIndex, groupIndex: registrationGroupOrder.indexOf(getRegistrationGroup(entry)) }))
+      .sort((a, b) => a.groupIndex - b.groupIndex || a.originalIndex - b.originalIndex)
+      .map(({ entry }) => entry);
   }, [entries, searchName, registrationGroup, event.registrationFee, event.extraCategoryFee]);
 
   const handleToggleCheckIn = async (entry: TournamentEntry) => {
@@ -1198,9 +1217,9 @@ export const EventRegistrationsManager: React.FC<Props> = ({
             })()}
             <div className="grid grid-cols-2 gap-2">
               {([
-                ['confirmed', 'Confirmados', registrationGroupCounts.confirmed, 'border-emerald-300 bg-emerald-100 text-emerald-800'],
                 ['awaiting', 'Ag. confirmação', registrationGroupCounts.awaiting, 'border-amber-300 bg-amber-100 text-amber-800'],
                 ['pre', 'Pré-inscritos', registrationGroupCounts.pre, 'border-sky-300 bg-sky-100 text-sky-800'],
+                ['confirmed', 'Confirmados', registrationGroupCounts.confirmed, 'border-emerald-300 bg-emerald-100 text-emerald-800'],
                 ['inactive', 'Cancel./desat.', registrationGroupCounts.inactive, 'border-slate-300 bg-slate-200 text-slate-700'],
               ] as const).map(([group, label, count, activeClasses]) => (
                 <button
@@ -1591,6 +1610,11 @@ export const EventRegistrationsManager: React.FC<Props> = ({
         ) : (
           <div className="divide-y divide-slate-100">
             {filteredEntries.map((entry, index) => {
+              const currentGroup = registrationGroup === 'all' ? getRegistrationGroup(entry) : null;
+              const previousGroup = index > 0 && registrationGroup === 'all'
+                ? getRegistrationGroup(filteredEntries[index - 1])
+                : null;
+              const groupPresentation = currentGroup ? registrationGroupPresentation[currentGroup] : null;
               const entryCategories = categories.filter((c) =>
                 entry.categoryIds?.includes(c.id)
               );
@@ -1608,10 +1632,17 @@ export const EventRegistrationsManager: React.FC<Props> = ({
               const isCheckedIn = isEntryCheckedInToday(entry, event.matches, pairsById, todayStr);
 
               return (
-                <div
-                  key={entry.email ? `email:${entry.email.toLowerCase().trim()}` : entry.pin ? `pin:${entry.pin}` : `reg:${entry.registrationId || index}`}
-                  className={`transition-colors ${isExpanded ? 'bg-emerald-50/30' : 'hover:bg-slate-50/70'}`}
-                >
+                <React.Fragment key={entry.email ? `email:${entry.email.toLowerCase().trim()}` : entry.pin ? `pin:${entry.pin}` : `reg:${entry.registrationId || index}`}>
+                  {currentGroup && currentGroup !== previousGroup && groupPresentation && (
+                    <div className="border-b border-slate-100 bg-slate-50 px-3.5 py-2 sm:px-4">
+                      <span className={`inline-flex rounded-lg border px-2.5 py-1 text-[10px] font-black ${groupPresentation.classes}`}>
+                        {groupPresentation.label}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    className={`transition-colors ${isExpanded ? 'bg-emerald-50/30' : 'hover:bg-slate-50/70'}`}
+                  >
                   <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
                     {/* Lado Esquerdo: Ícone de Gênero + Informações do Participante */}
                     <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1789,7 +1820,8 @@ export const EventRegistrationsManager: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
-                </div>
+                  </div>
+                </React.Fragment>
               );
             })}
           </div>

@@ -21,8 +21,6 @@ export const exportCategoryMatchesBlankPdf = (
 
   const totalSets = (event.setsCount || event.config?.sets || 1) as number;
   const tieBreakCriteria = getCategoryTieBreakCriteria(event, category, totalSets);
-  const tieBreakCriteriaHtml = tieBreakCriteria.map((criterion) => `<li>${criterion}</li>`).join('');
-  const tieBreakLogRows = Array.from({ length: 8 }, () => '<tr><td></td><td></td><td></td><td></td></tr>').join('');
 
   const getCleanPhaseLabel = (phase?: string): string => {
     if (!phase) return '';
@@ -46,18 +44,40 @@ export const exportCategoryMatchesBlankPdf = (
     const team1Name = p1
       ? `${p1.p1.nickname || p1.p1.name} & ${p1.p2.nickname || p1.p2.name}`
       : match.pair1Label || 'A definir';
-    const team1Code = p1 ? (p1.teamCode || `Time ${p1.teamNumber || ''}`) : '';
+    const getTeamId = (pair?: TournamentPair) => {
+      if (!pair) return '';
+      const teamCode = pair.teamCode?.trim();
+      return teamCode && !/^time(?:\s+\d+)?$/i.test(teamCode) ? teamCode : '';
+    };
+    const team1Code = getTeamId(p1);
 
     const team2Name = p2
       ? `${p2.p1.nickname || p2.p1.name} & ${p2.p2.nickname || p2.p2.name}`
       : match.pair2Label || 'A definir';
-    const team2Code = p2 ? (p2.teamCode || `Time ${p2.teamNumber || ''}`) : '';
+    const team2Code = getTeamId(p2);
+
+    const scoreColumnLabels = `
+      <div class="score-column-labels" aria-hidden="true">
+        ${Array.from({ length: totalSets }, (_, i) => `<span class="score-column-label">set ${i + 1}</span>`).join('')}
+        ${totalSets > 1 ? '<span class="score-column-label total-label">Total</span>' : ''}
+      </div>`;
+
+    const renderScoreBoxes = () => `
+      <div class="score-boxes">
+        ${Array.from({ length: totalSets }, () => '<div class="score-box"></div>').join('')}
+        ${totalSets > 1 ? '<div class="score-box total"></div>' : ''}
+        <span class="winner-circle" aria-label="Marcar vencedor"></span>
+      </div>`;
 
     return `
       <div class="match-card">
         <div class="match-header">
           <span class="match-code">[${code}] ${phaseStr}</span>
-          <span class="match-quadra">Quadra: ______</span>
+          <div class="match-header-meta">
+            <span class="match-quadra">Quadra: ______</span>
+            ${scoreColumnLabels}
+            <span class="winner-header" title="Marcar vencedor">V</span>
+          </div>
         </div>
 
         <div class="match-body">
@@ -66,52 +86,18 @@ export const exportCategoryMatchesBlankPdf = (
               <span class="team-name" title="${team1Name}">${team1Name}</span>
               ${team1Code ? `<span class="team-code">[${team1Code}]</span>` : ''}
             </div>
-            <div class="score-boxes">
-              ${Array.from({ length: totalSets })
-                .map(
-                  (_, i) => `
-                <div class="set-col">
-                  <div class="score-box"></div>
-                  <span class="set-label">set ${i + 1}</span>
-                </div>
-              `
-                )
-                .join('')}
-              ${totalSets > 1 ? '<div class="total-set-box"><div class="score-box total"></div><span class="set-label">Total</span></div>' : ''}
-            </div>
+            ${renderScoreBoxes()}
           </div>
-
-          <div class="vs-divider">vs</div>
 
           <div class="team-row">
             <div class="team-info">
               <span class="team-name" title="${team2Name}">${team2Name}</span>
               ${team2Code ? `<span class="team-code">[${team2Code}]</span>` : ''}
             </div>
-            <div class="score-boxes">
-              ${Array.from({ length: totalSets })
-                .map(
-                  (_, i) => `
-                <div class="set-col">
-                  <div class="score-box"></div>
-                  <span class="set-label">set ${i + 1}</span>
-                </div>
-              `
-                )
-                .join('')}
-              ${totalSets > 1 ? '<div class="total-set-box"><div class="score-box total"></div><span class="set-label">Total</span></div>' : ''}
-            </div>
+            ${renderScoreBoxes()}
           </div>
         </div>
 
-        <div class="match-footer">
-          <div class="footer-field">
-            <span>Vencedor: ________________________</span>
-          </div>
-          <div class="footer-field">
-            <span>Assinatura: _____________________</span>
-          </div>
-        </div>
       </div>
     `;
   };
@@ -121,7 +107,7 @@ export const exportCategoryMatchesBlankPdf = (
       <div class="header-bar">
         <div class="header-info">
           <h1>${event.name}</h1>
-          <p>Categoria: <strong>${category.name}</strong> &bull; Total: <strong>${categoryMatches.length} partidas</strong></p>
+          <p>Categoria: <strong>${category.name}${category.abbreviation ? ` (${category.abbreviation})` : ''}</strong> &bull; Total: <strong>${categoryMatches.length} partidas</strong></p>
         </div>
         <div class="header-meta">
           <div>Formato: ${category.format || 'Duplas'}</div>
@@ -132,8 +118,9 @@ export const exportCategoryMatchesBlankPdf = (
     </div>
   `;
 
-  const renderFooterHtml = () => `
+  const renderFooterHtml = (includeSignature = false) => `
     <div class="pdf-footer">
+      ${includeSignature ? '<span class="page-signature">Assinatura do responsável: __________________________________</span>' : ''}
       <span>Criado e desenvolvido por:</span>
       <div class="brand-wrapper">
         <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" class="brand-logo-svg">
@@ -153,84 +140,34 @@ export const exportCategoryMatchesBlankPdf = (
     </div>
   `;
 
-  const renderSectionHtml = (title: string, matches: TournamentMatch[]) => {
-    if (matches.length === 0) return '';
-    return `
-      <div class="section-container">
-        <h2 class="section-title">${title} (${matches.length} ${matches.length === 1 ? 'jogo' : 'jogos'})</h2>
-        <div class="matches-grid">
-          ${matches.map(renderMatchCardHtml).join('')}
-        </div>
-      </div>
-    `;
-  };
-
-  // Montagem das páginas:
-  // Página 1: Primeira fase — chave 1
-  // Página 2: Primeira fase — chave 2
-  // Página 3: Semifinais e Finais & 3º lugar
-  const pagesHtml: string[] = [];
-
-  // Se houver Chave 1
-  if (b1Matches.length > 0) {
-    pagesHtml.push(`
-      <div class="pdf-page">
-        <div class="pdf-page-top">
-          ${renderHeaderHtml()}
-          ${renderSectionHtml('Primeira fase — chave 1', b1Matches)}
-        </div>
-        ${renderFooterHtml()}
-      </div>
-    `);
+  // Mantém as chaves em ordem e distribui até 14 partidas por página (2 colunas × 7 linhas).
+  const orderedMatches = [...b1Matches, ...b2Matches, ...semiMatches, ...finalMatches, ...otherMatches];
+  const matchPages: TournamentMatch[][] = [];
+  for (let index = 0; index < orderedMatches.length; index += 14) {
+    matchPages.push(orderedMatches.slice(index, index + 14));
   }
+  if (matchPages.length === 0) matchPages.push([]);
 
-  // Se houver Chave 2
-  if (b2Matches.length > 0) {
-    pagesHtml.push(`
-      <div class="pdf-page">
-        <div class="pdf-page-top">
-          ${renderHeaderHtml()}
-          ${renderSectionHtml('Primeira fase — chave 2', b2Matches)}
+  const pagesHtml = matchPages.map((pageMatches, pageIndex) => `
+    <div class="pdf-page matches-pdf-page">
+      <div class="pdf-page-top">
+        ${renderHeaderHtml()}
+        <div class="section-container">
+          <h2 class="section-title">Partidas (${categoryMatches.length} ${categoryMatches.length === 1 ? 'jogo' : 'jogos'})${matchPages.length > 1 ? ` · Página ${pageIndex + 1}/${matchPages.length}` : ''}</h2>
+          <div class="matches-grid">${pageMatches.map(renderMatchCardHtml).join('')}</div>
         </div>
-        ${renderFooterHtml()}
       </div>
-    `);
-  }
-
-  // Se houver Semifinais ou Finais
-  if (semiMatches.length > 0 || finalMatches.length > 0 || otherMatches.length > 0) {
-    pagesHtml.push(`
-      <div class="pdf-page">
-        <div class="pdf-page-top">
-          ${renderHeaderHtml()}
-          ${renderSectionHtml('Semifinais', semiMatches)}
-          ${renderSectionHtml('Finais & 3º lugar', finalMatches)}
-          ${renderSectionHtml('Outras partidas', otherMatches)}
-        </div>
-        ${renderFooterHtml()}
-      </div>
-    `);
-  }
-
-  // Fallback se não se encaixar no formato tradicional de chaves
-  if (pagesHtml.length === 0) {
-    pagesHtml.push(`
-      <div class="pdf-page">
-        <div class="pdf-page-top">
-          ${renderHeaderHtml()}
-          ${renderSectionHtml('Partidas', categoryMatches)}
-        </div>
-        ${renderFooterHtml()}
-      </div>
-    `);
-  }
+      ${renderFooterHtml(true)}
+    </div>
+  `);
 
   const calculationPages = renderCategoryCalculationPagesHtml(
     event,
     category,
     categoryEntries,
     categoryPairs,
-    categoryMatches
+    categoryMatches,
+    tieBreakCriteria
   );
   calculationPages.forEach((calculationPage, index) => {
     pagesHtml.push(`
@@ -243,24 +180,6 @@ export const exportCategoryMatchesBlankPdf = (
       </div>
     `);
   });
-
-  pagesHtml.push(`
-    <div class="pdf-page">
-      <div class="pdf-page-top">
-        ${renderHeaderHtml()}
-        <section class="section-container">
-          <h2 class="section-title">Critérios de desempate</h2>
-          <ol class="tie-break-list">${tieBreakCriteriaHtml}</ol>
-          <div class="tie-break-note"><strong>Como conferir:</strong> na pontuação individual, quando exatamente dois participantes permanecem empatados após vitórias, saldo geral e games pró, compare primeiro as vitórias entre eles; se persistir o empate, compare o saldo de games desses confrontos. Anote a posição final, o critério aplicado e os valores considerados.</div>
-          <table class="tie-break-log">
-            <thead><tr><th>Posição</th><th>Participante / time</th><th>Critério aplicado</th><th>Valor considerado</th></tr></thead>
-            <tbody>${tieBreakLogRows}</tbody>
-          </table>
-        </section>
-      </div>
-      ${renderFooterHtml()}
-    </div>
-  `);
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -301,8 +220,10 @@ export const exportCategoryMatchesBlankPdf = (
             box-shadow: none !important;
             padding: 0 !important;
             margin: 0 !important;
+            height: 190mm !important;
             min-height: 190mm !important;
             max-height: 190mm !important;
+            overflow: hidden !important;
             page-break-after: always !important;
             break-after: page !important;
           }
@@ -336,6 +257,7 @@ export const exportCategoryMatchesBlankPdf = (
 
         .pdf-page-top {
           flex: 1;
+          min-height: 0;
         }
 
         .calculation-sheet h2 {
@@ -348,6 +270,20 @@ export const exportCategoryMatchesBlankPdf = (
           color: #475569;
           margin-bottom: 8px;
         }
+        .calculation-tie-break {
+          margin-top: 8px;
+          border-top: 1px solid #94a3b8;
+          padding-top: 5px;
+          break-inside: avoid;
+        }
+        .calculation-tie-break h3 { font-size: 9px; font-weight: 900; margin-bottom: 2px; }
+        .calculation-tie-break ol { margin-left: 16px; columns: 2; column-gap: 18px; font-size: 7px; line-height: 1.25; }
+        .calculation-tie-break li { padding-left: 1px; break-inside: avoid; }
+        .calculation-tie-break .tie-break-note { margin: 4px 0; padding: 4px 6px; font-size: 6.5px; line-height: 1.25; background: #f1f5f9; border-left: 2px solid #334155; }
+        .calculation-tie-break .tie-break-log { width: 100%; border-collapse: collapse; font-size: 6.5px; }
+        .calculation-tie-break .tie-break-log th,
+        .calculation-tie-break .tie-break-log td { border: 1px solid #64748b; height: 17px; padding: 2px; }
+        .calculation-tie-break .tie-break-log th { background: #e2e8f0; }
         .calculation-instructions {
           border: 1px solid #94a3b8;
           border-radius: 6px;
@@ -366,7 +302,7 @@ export const exportCategoryMatchesBlankPdf = (
         .calculation-standings td {
           border: 1px solid #64748b;
           padding: 3px;
-          height: 25px;
+            height: 21px;
           text-align: center;
           overflow: hidden;
         }
@@ -378,6 +314,14 @@ export const exportCategoryMatchesBlankPdf = (
         .calculation-standings th:nth-child(2) { width: 19%; }
         .calculation-standings th:nth-child(3) { width: 12%; }
         .calculation-standings td:nth-child(2) { text-align: left; }
+        .checkin-heading { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+        .checkin-heading > span { display: inline-flex; align-items: center; gap: 2px; font-size: 6.5px; font-weight: 600; white-space: nowrap; }
+        .calc-checkin-icon { display: inline-block; flex: 0 0 10px; width: 10px; height: 12px; fill: #fff; stroke: #334155; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+        .checkin-roster { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; line-height: 1.15; }
+        .checkin-prefix { font-size: 6.5px; color: #475569; white-space: nowrap; }
+        .checkin-person { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+        .checkin-person .calc-checkin-icon { flex-basis: 9px; width: 9px; height: 11px; }
+        .checkin-join { color: #64748b; padding: 0 1px; }
         .win-circles { display: flex; justify-content: center; gap: 3px; flex-wrap: wrap; }
         .calc-circle {
           display: inline-block;
@@ -495,11 +439,15 @@ export const exportCategoryMatchesBlankPdf = (
           width: 100%;
         }
 
+        .matches-pdf-page .pdf-page-top { display: flex; flex-direction: column; }
+        .matches-pdf-page .section-container { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+        .matches-pdf-page .matches-grid { flex: 1; min-height: 0; grid-template-rows: repeat(7, minmax(72px, 1fr)); gap: 4px 8px; }
+
         .match-card {
           background: #ffffff;
           border: 1.5px solid #0f172a;
           border-radius: 8px;
-          padding: 8px 10px;
+          padding: 4px 7px;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -509,12 +457,13 @@ export const exportCategoryMatchesBlankPdf = (
 
         .match-header {
           display: flex;
+          position: relative;
           justify-content: space-between;
           align-items: center;
-          font-size: 10.5px;
+          font-size: 9px;
           font-weight: 900;
-          padding-bottom: 4px;
-          margin-bottom: 4px;
+          padding-bottom: 2px;
+          margin-bottom: 2px;
           border-bottom: 1px dashed #cbd5e1;
         }
 
@@ -526,6 +475,10 @@ export const exportCategoryMatchesBlankPdf = (
           color: #64748b;
           font-size: 9.5px;
         }
+        .match-header-meta { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: flex-end; gap: 3px; }
+        .match-quadra { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+        .score-column-labels { display: flex; align-items: center; gap: 3px; }
+        .winner-header { width: 12px; flex: 0 0 12px; margin-left: 2px; text-align: center; color: #64748b; font-size: 9.5px; font-weight: 900; }
 
         .match-body {
           display: flex;
@@ -548,7 +501,7 @@ export const exportCategoryMatchesBlankPdf = (
         }
 
         .team-name {
-          font-size: 11px;
+          font-size: 10px;
           font-weight: 800;
           color: #0f172a;
           line-height: 1.2;
@@ -561,6 +514,9 @@ export const exportCategoryMatchesBlankPdf = (
           font-size: 8.5px;
           font-weight: 700;
           color: #64748b;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
 
         .score-boxes {
@@ -569,15 +525,20 @@ export const exportCategoryMatchesBlankPdf = (
           gap: 3px;
         }
 
+        .winner-circle { display: inline-block; width: 12px; height: 12px; border: 1px solid #334155; border-radius: 50%; margin-left: 2px; flex: 0 0 12px; }
+        .score-column-label { width: 25px; flex: 0 0 25px; text-align: center; white-space: nowrap; color: #64748b; font-size: 9.5px; font-weight: 900; line-height: 1; }
+        .score-column-label.total-label { width: 25px; }
+
         .set-col {
           display: flex;
-          flex-direction: column;
+          flex-direction: row;
           align-items: center;
+          gap: 2px;
         }
 
         .score-box {
-          width: 28px;
-          height: 22px;
+          width: 25px;
+          height: 20px;
           border: 1.5px solid #0f172a;
           background: #ffffff;
           border-radius: 3px;
@@ -589,10 +550,11 @@ export const exportCategoryMatchesBlankPdf = (
         }
 
         .set-label {
-          font-size: 7.5px;
+          font-size: 6.5px;
           font-weight: 700;
           color: #64748b;
-          margin-top: 1px;
+          margin-top: 0;
+          white-space: nowrap;
         }
 
         .vs-divider {
@@ -603,6 +565,10 @@ export const exportCategoryMatchesBlankPdf = (
           line-height: 1;
           margin: 1px 0;
         }
+        .matches-pdf-page .match-body { gap: 1px; }
+        .matches-pdf-page .team-row { gap: 4px; }
+        .matches-pdf-page .team-info { min-height: 20px; justify-content: center; }
+        .matches-pdf-page .team-code { font-size: 7px; line-height: 1; }
 
         .match-footer {
           margin-top: 6px;
@@ -627,6 +593,8 @@ export const exportCategoryMatchesBlankPdf = (
           font-weight: 700;
           color: #64748b;
         }
+        .matches-pdf-page .pdf-footer { justify-content: space-between; margin-top: 6px; padding-top: 5px; font-size: 8px; }
+        .page-signature { color: #334155; font-weight: 800; white-space: nowrap; }
 
         .brand-wrapper {
           display: inline-flex;

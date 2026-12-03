@@ -1531,8 +1531,8 @@ export const EventDetailScreen: React.FC<Props> = ({
         ...m,
         scores: Array.from({ length: m.scores?.length || resolved.setsCount }, () => ({ p1: 0, p2: 0, gameP1: '0', gameP2: '0' })),
         result: '',
-        status: m.court || m.status === 'live' ? 'live' as const : 'waiting' as const,
-        startedAt: m.court || m.status === 'live' ? new Date().toISOString() : undefined,
+        status: m.court ? 'live' as const : 'waiting' as const,
+        startedAt: m.court ? new Date().toISOString() : undefined,
         finishedAt: undefined,
         durationMinutes: undefined,
         winnerPairId: undefined,
@@ -2212,7 +2212,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   const liveCategoryMatches = useMemo(() => {
     return filteredCategoryMatches
-      .filter((m) => m.status === 'live')
+      .filter((m) => m.status === 'live' && Boolean(m.court?.trim()))
       .sort((a, b) => {
         const courtA = a.court || '';
         const courtB = b.court || '';
@@ -2225,7 +2225,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   const waitingCategoryMatches = useMemo(() => {
     return filteredCategoryMatches
-      .filter((m) => m.status === 'waiting')
+      .filter((m) => m.status === 'waiting' || (m.status === 'live' && !m.court?.trim()))
       .sort((a, b) => {
         const qA = orderedQueue.findIndex((item) => item.match.id === a.id);
         const qB = orderedQueue.findIndex((item) => item.match.id === b.id);
@@ -3362,8 +3362,9 @@ export const EventDetailScreen: React.FC<Props> = ({
                           (() => {
                             const isSearching = matchSearch.trim().length > 0;
                             const renderMatchCard = (match: TournamentMatch, idx: number) => {
+                              const isWaitingForCourt = match.status === 'waiting' || (match.status === 'live' && !match.court?.trim());
                               const queuePos =
-                                match.status === 'waiting'
+                                isWaitingForCourt
                                   ? orderedQueue.findIndex((item) => item.match.id === match.id) + 1
                                   : 0;
                               const live = liveScores[match.id];
@@ -3396,7 +3397,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                                   isTotalGamesSet={isTotalGamesSet}
                                   sportId={sportId}
                                   sportRules={event.sportRules}
-                                  onOpenWatchMode={match.status === 'live' && pair1 && pair2 && onOpenTournamentWatchMode
+                                  onOpenWatchMode={match.status === 'live' && match.court && pair1 && pair2 && onOpenTournamentWatchMode
                                     ? () => onOpenTournamentWatchMode(match, pair1, pair2, event)
                                     : undefined}
                                   tieBreak={rules.tieBreak}
@@ -3410,7 +3411,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                                       : undefined
                                   }
                                   queuePosition={queuePos}
-                                  estimatedWaitMinutes={match.status === 'waiting' ? orderedQueue.find((item) => item.match.id === match.id)?.estimatedWaitMinutes : undefined}
+                                  estimatedWaitMinutes={isWaitingForCourt ? orderedQueue.find((item) => item.match.id === match.id)?.estimatedWaitMinutes : undefined}
                                   scoreSaveStatus={matchScoreSaveStatusById[match.id] || 'saved'}
                                   canSubmitScore={
                                     lockParticipantMatchControls
