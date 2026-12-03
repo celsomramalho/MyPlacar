@@ -22,6 +22,8 @@ import { CourtCard } from './CourtCard';
 import { QueueMatchCard } from './QueueMatchCard';
 import { getQueueCategoryColors } from '../utils/queueCategoryColors';
 import { useUI } from '@modules/ui';
+import { getCourtColors } from '../../../../../constants';
+import { Maximize2 } from 'lucide-react';
 
 export interface CourtQueuePanelProps {
   event: TournamentEvent;
@@ -61,6 +63,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const [activeSelectMatchId, setActiveSelectMatchId] = useState<string | null>(null);
   const [checkInOverrides, setCheckInOverrides] = useState<Map<string, boolean>>(() => new Map());
   const [savingCheckInKeys, setSavingCheckInKeys] = useState<Set<string>>(() => new Set());
+  const [showCourtBoard, setShowCourtBoard] = useState(false);
   const { setModalConfig } = useUI();
 
   // Hook de leitura e estado reativo
@@ -229,7 +232,70 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
         title={title}
         subtitle={subtitle}
         compact={compact}
+        onViewCourtBoard={() => setShowCourtBoard(true)}
       />
+
+      {showCourtBoard && (
+        <section className="fixed inset-0 z-[100] overflow-auto bg-slate-950 p-4 text-white sm:p-7 lg:p-10">
+          <header className="mx-auto mb-6 flex max-w-[1800px] items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-400">● Ao vivo</p>
+              <h1 className="mt-1 truncate text-2xl font-black sm:text-4xl">{event.name || 'Partidas em quadra'}</h1>
+              <p className="mt-1 text-sm font-semibold text-slate-400">{queue.courtStates.filter((court) => court.activeMatch).length} partidas em andamento</p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <button type="button" onClick={() => document.documentElement.requestFullscreen?.()} title="Tela cheia" className="rounded-xl border border-slate-700 p-3 text-slate-200 hover:bg-slate-800"><Maximize2 size={18} /></button>
+              <button type="button" onClick={() => setShowCourtBoard(false)} className="rounded-xl bg-slate-800 px-4 py-3 text-sm font-black hover:bg-slate-700">Voltar à fila</button>
+            </div>
+          </header>
+          {queue.courtStates.some((court) => court.activeMatch) ? (
+            <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">
+              {queue.courtStates.filter((court) => court.activeMatch).map((court) => {
+                const match = court.activeMatch!;
+                const getPair = (side: 'pair1' | 'pair2') => {
+                  const pairId = side === 'pair1' ? match.pair1Id : match.pair2Id;
+                  return match[side] || (pairId ? queue.pairsById[pairId] : undefined);
+                };
+                const colorPair = getCourtColors(court.courtName);
+                const nameColors: Record<string, string> = { azul: 'text-[#0095ff]', vermelho: 'text-[#ff0055]', amarelo: 'text-yellow-300', lilas: 'text-violet-400', laranja: 'text-orange-400', verde: 'text-emerald-400', marrom: 'text-amber-400', roxo: 'text-purple-400' };
+                const servingSide = match.servingOrderOffset === undefined ? null : (match.servingOrderOffset % 2 === 0 ? 'pair1' : 'pair2');
+                const servingPartnerIndex = match.servingOrderOffset === undefined ? -1 : (match.servingOrderOffset >= 2 ? 1 : 0);
+                const scoreSets = (match.scores || []).filter((set) => set.p1 != null || set.p2 != null || set.gameP1 !== undefined || set.gameP2 !== undefined);
+                const currentSet = scoreSets.find((set) => (set.gameP1 && set.gameP1 !== '0') || (set.gameP2 && set.gameP2 !== '0')) || scoreSets[0];
+                const category = (event.categories || []).find((item) => item.id === match.categoryId)?.name;
+                const stageLabel = match.courtStage === 'warmup' ? '1 · Aquecimento' : match.courtStage === 'serve_draw' ? '2 · Sorteio' : '3 · Partida';
+                const renderTeamNames = (side: 'pair1' | 'pair2') => {
+                  const pair = getPair(side);
+                  if (!pair) return <span className={nameColors[side === 'pair1' ? colorPair.p1Color : colorPair.p2Color]}>{(side === 'pair1' ? match.pair1Label : match.pair2Label) || 'A definir'}</span>;
+                  const reversed = side === 'pair1' ? match.serveOrderP1Reversed : match.serveOrderP2Reversed;
+                  const members = reversed ? [pair.p2, pair.p1] : [pair.p1, pair.p2];
+                  return members.map((entry, index) => (
+                    <span key={`${side}-${index}`} className={`flex min-w-0 items-center gap-1 truncate ${nameColors[side === 'pair1' ? colorPair.p1Color : colorPair.p2Color]}`}>
+                      {servingSide === side && servingPartnerIndex === index && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-lime-300 ring-2 ring-lime-300/30" title="Sacando" />}
+                      <span className="truncate">{entry.nickname?.trim() || entry.name?.trim() || 'Jogador'}</span>
+                    </span>
+                  ));
+                };
+                return <article key={court.courtName} className="overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-xl sm:rounded-2xl">
+                  <div className="flex items-center justify-between gap-1 bg-blue-600 px-2.5 py-2 sm:px-3"><h2 className="min-w-0 truncate text-sm font-black sm:text-base">{court.courtName}{category ? ` · ${category}` : ''}</h2><span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-black sm:text-xs">{match.matchCode || `Jogo ${match.matchNumber || ''}`}</span></div>
+                  <div className="grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1.5 p-2.5 sm:grid-cols-[3rem_3rem_minmax(0,1fr)] sm:gap-x-2 sm:p-3">
+                    <span className="text-[9px] font-black text-slate-400 sm:text-[10px]">Sets</span>
+                    <span className="text-[9px] font-black text-slate-400 sm:text-[10px]">Game</span>
+                    <span title={`Etapa: ${stageLabel}`} className="truncate text-right text-[9px] font-black text-slate-400 sm:text-[10px]">Etapa {stageLabel}</span>
+                    <span className={`text-center text-lg font-black tabular-nums sm:text-xl ${nameColors[colorPair.p1Color]}`}>{currentSet?.p1 ?? '–'}</span>
+                    <span className={`text-center text-lg font-black tabular-nums sm:text-xl ${nameColors[colorPair.p1Color]}`}>{currentSet?.gameP1 || '0'}</span>
+                    <div className="min-w-0 space-y-0.5 text-xs font-black leading-tight sm:text-sm">{renderTeamNames('pair1')}</div>
+                    <span className={`border-t border-slate-700 pt-1.5 text-center text-lg font-black tabular-nums sm:text-xl ${nameColors[colorPair.p2Color]}`}>{currentSet?.p2 ?? '–'}</span>
+                    <span className={`border-t border-slate-700 pt-1.5 text-center text-lg font-black tabular-nums sm:text-xl ${nameColors[colorPair.p2Color]}`}>{currentSet?.gameP2 || '0'}</span>
+                    <div className="min-w-0 space-y-0.5 border-t border-slate-700 pt-1.5 text-xs font-black leading-tight sm:text-sm">{renderTeamNames('pair2')}</div>
+                  </div>
+                </article>;
+              })}
+            </div>
+          ) : <div className="flex min-h-[45vh] items-center justify-center text-center text-xl font-black text-slate-400">Nenhuma partida em quadra no momento.</div>}
+          <footer className="mx-auto mt-8 max-w-[1800px] text-center text-xs font-semibold text-slate-500">Atualização automática em tempo real</footer>
+        </section>
+      )}
 
       {/* 2. Grid de Quadras */}
       {queue.courtStates.length > 0 && (

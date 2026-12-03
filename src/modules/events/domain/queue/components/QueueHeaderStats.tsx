@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, Clock, RotateCcw } from 'lucide-react';
+import { Layers, Clock, Radio, RotateCcw } from 'lucide-react';
 import { formatWaitDuration } from '../utils/formatWaitDuration';
 
 export interface QueueHeaderStatsProps {
@@ -19,6 +19,7 @@ export interface QueueHeaderStatsProps {
   title?: string;
   subtitle?: string;
   compact?: boolean;
+  onViewCourtBoard?: () => void;
 }
 
 export const QueueHeaderStats: React.FC<QueueHeaderStatsProps> = ({
@@ -37,6 +38,7 @@ export const QueueHeaderStats: React.FC<QueueHeaderStatsProps> = ({
   title = 'Gerenciar fila',
   subtitle = 'Controle de quadras ao vivo e fila única dinâmica de partidas.',
   compact = false,
+  onViewCourtBoard,
 }) => {
   return (
     <div className={`bg-white ${compact ? 'p-2.5 rounded-2xl' : 'p-4 sm:p-5 rounded-3xl'} border border-slate-100 shadow-sm overflow-hidden`}>
@@ -109,6 +111,11 @@ export const QueueHeaderStats: React.FC<QueueHeaderStatsProps> = ({
             )}
           </p>
         </div>
+        {onViewCourtBoard && (
+          <button type="button" onClick={onViewCourtBoard} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-black text-white shadow-sm hover:bg-slate-700 sm:px-4 sm:text-xs">
+            <Radio size={15} /> Painel para TV
+          </button>
+        )}
       </div>
     </div>
   );
