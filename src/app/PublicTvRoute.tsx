@@ -9,6 +9,12 @@ interface PublicTvRouteProps {
   eventPin: string;
 }
 
+const normalizeEventLookup = (value: string) => value
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLocaleLowerCase('pt-BR')
+  .replace(/[^a-z0-9]/g, '');
+
 export function PublicTvRoute({ eventPin }: PublicTvRouteProps) {
   const [event, setEvent] = useState<TournamentEvent | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -22,10 +28,16 @@ export function PublicTvRoute({ eventPin }: PublicTvRouteProps) {
       try {
         const db = getDb();
         if (!db) throw new Error('Não foi possível conectar ao evento.');
-        const loadedEvent = await fetchEventByPinFromServer(db, eventPin)
-          || (await fetchAdminEvents(db)).find((candidate) => candidate.pin?.trim().toLocaleUpperCase('pt-BR') === eventPin.trim().toLocaleUpperCase('pt-BR'))
-          || null;
-        if (!loadedEvent) throw new Error('Evento não encontrado. Confira o link do painel.');
+        let loadedEvent = await fetchEventByPinFromServer(db, eventPin);
+        if (!loadedEvent) {
+          const candidates = await fetchAdminEvents(db);
+          loadedEvent = candidates.find((candidate) => candidate.pin?.trim().toLocaleUpperCase('pt-BR') === eventPin.trim().toLocaleUpperCase('pt-BR')) || null;
+          if (!loadedEvent) {
+            const nameMatches = candidates.filter((candidate) => normalizeEventLookup(candidate.name || '') === normalizeEventLookup(eventPin));
+            if (nameMatches.length === 1) loadedEvent = nameMatches[0];
+          }
+        }
+        if (!loadedEvent) throw new Error(`Evento não encontrado para “${eventPin}”. Confira o PIN/nome ou gere o link pelo botão TV ao vivo do evento.`);
         if (!isMounted) return;
         setEvent(loadedEvent as TournamentEvent);
         setIsLoading(false);
