@@ -12,6 +12,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { TournamentEntry, TournamentEvent, TournamentMatch } from '@modules/events/types';
 import { saveAdminEventCheckIn } from '@infra/firebase/events';
 import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive } from '@modules/events/services/eventRegistrationPeriod';
@@ -79,6 +80,13 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const today = getTodayDateStr();
   const pairsById = React.useMemo(() => new Map((event.pairs || []).map((pair) => [pair.id, pair])), [event.pairs]);
   const categoryColors = React.useMemo(() => getQueueCategoryColors(event.categories || []), [event.categories]);
+
+  useEffect(() => {
+    if (!showCourtBoard) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [showCourtBoard]);
 
   const getCanonicalEntry = (entry: TournamentEntry) => {
     const entries = event.entries || [];
@@ -243,8 +251,13 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
         onViewCourtBoard={() => setShowCourtBoard(true)}
       />
 
-      {showCourtBoard && (
-        <section className={`fixed z-[100] overflow-auto bg-slate-950 p-4 text-white sm:p-7 lg:p-10 ${isCourtBoardRotated ? 'left-1/2 top-1/2 h-[100vw] w-[100vh] -translate-x-1/2 -translate-y-1/2 rotate-90' : 'inset-0'}`}>
+      {showCourtBoard && createPortal(
+        <section
+          className="z-[100] overflow-auto bg-slate-950 p-4 text-white sm:p-7 lg:p-10"
+          style={isCourtBoardRotated
+            ? { position: 'fixed', top: '50%', left: '50%', width: '100dvh', height: '100dvw', transform: 'translate(-50%, -50%) rotate(90deg)', transformOrigin: 'center' }
+            : { position: 'fixed', inset: 0 }}
+        >
           <header className="mx-auto mb-6 flex max-w-[1800px] items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-400">● Ao vivo</p>
@@ -314,7 +327,8 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
             </div>
           ) : <div className="flex min-h-[45vh] items-center justify-center text-center text-xl font-black text-slate-400">Nenhuma partida em quadra no momento.</div>}
           <footer className="mx-auto mt-8 max-w-[1800px] text-center text-xs font-semibold text-slate-500">Atualização automática em tempo real</footer>
-        </section>
+        </section>,
+        document.body
       )}
 
       {/* 2. Grid de Quadras */}
