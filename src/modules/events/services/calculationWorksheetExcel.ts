@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { EventCategory, TournamentEntry, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
+import { isSuper8Event } from './eventTypeHelpers';
 
 const entryName = (entry?: TournamentEntry) => entry?.nickname || entry?.name || 'A definir';
 const entryCode = (entry: TournamentEntry, index: number) => entry.pin || entry.email || `I${entry.registrationId || index + 1}`;
@@ -7,6 +8,7 @@ const pairName = (pair?: TournamentPair, fallback?: string) => pair
   ? `${pair.teamCode || `Time ${pair.teamNumber || ''}`} - ${entryName(pair.p1)} & ${entryName(pair.p2)}`
   : fallback || 'A definir';
 const quoteSheetName = (name: string) => `'${name.replace(/'/g, "''")}'`;
+
 const safeSheetName = (raw: string, used: Set<string>) => {
   const base = (raw || 'Categoria').replace(/[\\/?*:[\]]/g, '_').slice(0, 27) || 'Categoria';
   let name = base;
@@ -45,14 +47,18 @@ export const exportEventCalculationWorkbook = (
     const categoryMatches = matches.filter((match) => match.categoryId === category.id).sort((a, b) => (a.matchNumber || Number(a.matchCode) || 0) - (b.matchNumber || Number(b.matchCode) || 0));
     const scoreTarget = category.scoreTarget || event.scoreTarget || 'Inscrito';
     const setCount = Math.max(1, Number(event.setsCount || event.config?.sets || 1));
+    const calculateOpponentScore = isSuper8Event(event) && setCount === 1;
     const isTeam = scoreTarget === 'Time';
     const roster = isTeam
       ? categoryPairs.map((pair, i) => ({ code: pair.id, name: pairName(pair), order: i + 1 }))
       : categoryEntries.map((entry, i) => ({ code: entryCode(entry, i), name: entryName(entry), order: i + 1 }));
 
     const sumHeaders = ['Partida', 'Fase', 'Lado A', 'Lado B', ...Array.from({ length: setCount }, (_, i) => [`Set ${i + 1} A`, `Set ${i + 1} B`]).flat(), 'Vencedor', 'A1 id', 'A2 id', 'B1 id', 'B2 id'];
+    const sumEntryInstruction = calculateOpponentScore
+      ? `Pontuação por ${scoreTarget}. Preencha os games do lado A em azul; o lado B é calculado para completar 7.`
+      : `Pontuação por ${scoreTarget}. Preencha os placares em azul.`;
     const sumRows: unknown[][] = [
-      [`${event.name} · ${category.name}`, `Pontuação por ${scoreTarget}. Preencha apenas os placares em azul.`],
+      [`${event.name} · ${category.name}`, sumEntryInstruction],
       sumHeaders,
     ];
     const scoreStart = 4;
@@ -66,7 +72,10 @@ export const exportEventCalculationWorkbook = (
       const bIds = isTeam ? [b?.id || '', ''] : [b ? stableEntryCode(b.p1) : '', b ? stableEntryCode(b.p2) : ''];
       const row: unknown[] = [match.matchCode || String(match.matchNumber || index + 1), match.phase || '', pairName(a, match.pair1Label), pairName(b, match.pair2Label)];
       for (let set = 0; set < setCount; set += 1) {
-        row.push(null, null);
+        const scoreACol = XLSX.utils.encode_col(scoreStart + set * 2);
+        row.push(null, calculateOpponentScore && set === 0
+          ? { f: `IF(LEN(${scoreACol}${index + 3})>0,7-${scoreACol}${index + 3},"")` } as unknown as string
+          : null);
       }
       row.push(null, ...aIds, ...bIds);
       const excelRow = index + 3;
@@ -83,12 +92,14 @@ export const exportEventCalculationWorkbook = (
     const standingsStart = idsStart + 4;
     const standingsNameCol = XLSX.utils.encode_col(standingsStart);
     const standingsRankCol = XLSX.utils.encode_col(standingsStart + 1);
-    const standingsStatusCol = XLSX.utils.encode_col(standingsStart + 2);
+    const standingsDrawCol = XLSX.utils.encode_col(standingsStart + 2);
+    const standingsStatusCol = XLSX.utils.encode_col(standingsStart + 3);
+    const standingsCodeCol = XLSX.utils.encode_col(standingsStart + 4);
     sumSheet['!cols'] = [
       { wch: 12 }, { wch: 16 }, { wch: 32 }, { wch: 32 },
       ...Array.from({ length: setCount * 2 }, () => ({ wch: 10 })), { wch: 11 },
       ...Array.from({ length: 4 }, () => ({ wch: 2, hidden: true })),
-      { wch: 34 }, { wch: 15 }, { wch: 38 },
+      { wch: 34 }, { wch: 15 }, { wch: 18 }, { wch: 38 }, { wch: 2, hidden: true },
     ];
     sumSheet['!autofilter'] = { ref: `A2:${XLSX.utils.encode_col(winnerCol)}${Math.max(2, sumRows.length)}` };
     sumSheet['!freeze'] = { xSplit: 4, ySplit: 2, topLeftCell: 'E3', activePane: 'bottomRight', state: 'frozen' };
@@ -100,7 +111,7 @@ export const exportEventCalculationWorkbook = (
     }
     XLSX.utils.book_append_sheet(workbook, sumSheet, sumName);
 
-    const calcHeaders = ['Ordem', isTeam ? 'Código do time' : 'Código inscrito', isTeam ? 'Time' : 'Participante', 'Classificação', 'Vitórias', 'Saldo games', 'Games pró', 'Games contra', 'Vitórias no confronto direto', 'Saldo games confronto direto', '% games pró', 'Sorteio comissão*', 'Chave de ordenação'];
+    const calcHeaders = ['Ordem', isTeam ? 'Código do time' : 'Código inscrito', isTeam ? 'Time' : 'Participante', 'Classificação', 'Vitórias', 'Saldo games', 'Games pró', 'Games contra', 'Vitórias no confronto direto', 'Saldo games confronto direto', '% games pró', 'Sorteio comissão*', 'Ordem matemática', 'Classificação sem sorteio'];
     const calcRows: unknown[][] = [
       [`${event.name} · ${category.name} · Pontuação por ${scoreTarget}`],
       calcHeaders,
@@ -144,15 +155,20 @@ export const exportEventCalculationWorkbook = (
       const tiedPairCount = `COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r})=2`;
       const headToHeadWins = `IF(${tiedPairCount},IF(${headToHeadCount}>0,SUMPRODUCT(${isPlayerOnA}*${isOpponentOnB}*(${winnerRef}=1))+SUMPRODUCT(${isPlayerOnB}*${isOpponentOnA}*(${winnerRef}=2)),""),"")`;
       const headToHeadSaldo = `IF(${tiedPairCount},IF(${headToHeadCount}>0,${headToHeadBalance},""),"")`;
-      const rankFormula = `1+COUNTIF(${winsRange},">"&E${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},">"&F${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},">"&G${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},">"&I${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},">"&J${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},J${r},${gamesPctRange},">"&K${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},J${r},${gamesPctRange},K${r},${sortitionRange},">"&L${r})`;
+      const baseRankFormula = `1+COUNTIF(${winsRange},">"&E${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},">"&F${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},">"&G${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},">"&I${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},">"&J${r})+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},J${r},${gamesPctRange},">"&K${r})`;
+      const rankFormula = `${baseRankFormula}+COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r},${directWinRange},I${r},${directGamesRange},J${r},${gamesPctRange},K${r},${sortitionRange},">"&L${r})`;
+      const drawInputRange = `${quoteSheetName(sumName)}!$${standingsDrawCol}$3:$${standingsDrawCol}$${standingsEnd}`;
+      const drawCodeRange = `${quoteSheetName(sumName)}!$${standingsCodeCol}$3:$${standingsCodeCol}$${standingsEnd}`;
       calcRows.push([
         item.order, item.code, item.name,
         { f: rankFormula }, { f: `${winA}+${winB}` },
         { f: `G${r}-H${r}` },
         { f: `${gamesWonA}+${gamesWonB}` }, { f: `${gamesLostA}+${gamesLostB}` },
         { f: headToHeadWins }, { f: headToHeadSaldo },
-        { f: `IF(G${r}+H${r}=0,0,G${r}/(G${r}+H${r}))` }, 0,
-        { f: `D${r}*${roster.length + 1}+COUNTIF($D$3:D${r},D${r})` },
+        { f: `IF(G${r}+H${r}=0,0,G${r}/(G${r}+H${r}))` },
+        { f: `SUMIF(${drawCodeRange},B${r},${drawInputRange})` },
+        { f: `N${r}*${roster.length + 1}+COUNTIF($N$3:N${r},N${r})` },
+        { f: baseRankFormula },
       ]);
     });
     calcRows.push([`Desempate: vitórias, saldo de games, games pró, vitórias no confronto direto, saldo de games no confronto direto, percentual de games pró e sorteio da comissão.`]);
@@ -160,7 +176,7 @@ export const exportEventCalculationWorkbook = (
     calcSheet['!cols'] = [
       { wch: 9 }, { wch: 18 }, { wch: 34 }, { wch: 15 }, { wch: 12 }, { wch: 18 },
       { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 14 }, { wch: 28 }, { wch: 18 },
-      { wch: 2, hidden: true },
+      { wch: 2, hidden: true }, { wch: 2, hidden: true },
     ];
     calcSheet['!autofilter'] = { ref: `A2:L${roster.length + 2}` };
     calcSheet['!freeze'] = { xSplit: 4, ySplit: 2, topLeftCell: 'E3', activePane: 'bottomRight', state: 'frozen' };
@@ -183,8 +199,9 @@ export const exportEventCalculationWorkbook = (
     const classificationRange = `${calcRef}!$D$3:$D$${standingsEnd}`;
     const winnerColumn = XLSX.utils.encode_col(winnerCol);
     const winnerResultsRange = `${quoteSheetName(sumName)}!$${winnerColumn}$3:$${winnerColumn}$${Math.max(2, sumRows.length)}`;
+    const calcCodeRange = `${calcRef}!$B$3:$B$${standingsEnd}`;
     const panelRows: unknown[][] = [
-      [isTeam ? 'Time' : 'Participante', 'Classificação', 'Desempate'],
+      [isTeam ? 'Time' : 'Participante', 'Classificação', 'Sorteio comissão*', 'Desempate', 'Código'],
     ];
     roster.forEach((_, index) => {
       const row = index + 3;
@@ -194,19 +211,26 @@ export const exportEventCalculationWorkbook = (
       panelRows.push([
         { f: `IFERROR(INDEX(${participantRange},${lookup}),"")` },
         { f: `IFERROR(INDEX(${classificationRange},${lookup}),"")` },
+        null,
         { f: `IF(${categoryMatches.length}>0,IF(COUNT(${winnerResultsRange})=${categoryMatches.length},IF(AND(${rankCell}<>"",COUNTIF(${classificationRange},${rankCell})>1),"Empate técnico: definir sorteio da comissão",""),""),"")` },
+        { f: `IFERROR(INDEX(${calcCodeRange},${lookup}),"")` },
       ]);
     });
     XLSX.utils.sheet_add_aoa(sumSheet, panelRows, { origin: { r: 1, c: standingsStart } });
     for (let r = 1; r < roster.length + 2; r += 1) {
-      for (const col of [standingsNameCol, standingsRankCol, standingsStatusCol]) {
+      for (const col of [standingsNameCol, standingsRankCol, standingsDrawCol, standingsStatusCol]) {
         const cell = sumSheet[`${col}${r + 1}`];
         if (cell) cell.s = r === 1
           ? { fill: { fgColor: { rgb: 'DBEAFE' } }, font: { bold: true, color: { rgb: '1E3A8A' } } }
           : { alignment: { vertical: 'center' } };
       }
+      if (r > 1) {
+        const drawAddress = `${standingsDrawCol}${r + 1}`;
+        sumSheet[drawAddress] = { t: 'n', v: 0, z: '0;-0;;@', s: { fill: { fgColor: { rgb: 'FEF3C7' } }, font: { color: { rgb: '92400E' } } } };
+      }
     }
-    sumSheet['!ref'] = `A1:${standingsStatusCol}${Math.max(sumRows.length, roster.length + 2)}`;
+    sumSheet['!cols'][standingsCodeCol] = { wch: 2, hidden: true };
+    sumSheet['!ref'] = `A1:${standingsCodeCol}${Math.max(sumRows.length, roster.length + 2)}`;
     XLSX.utils.book_append_sheet(workbook, calcSheet, calcName);
   }
 
@@ -215,10 +239,10 @@ export const exportEventCalculationWorkbook = (
     ['Como usar', 'Em cada aba *_sum, informe os games de cada set nas células azuis. O quadro ao lado mostra a classificação atualizada; a aba *_calc contém os cálculos detalhados. O aviso de empate técnico aparece depois do preenchimento de todos os placares.'],
     ['Pontuação individual', 'Quando a categoria pontua por inscrito, cada resultado é atribuído aos dois participantes de cada lado.'],
     ['Pontuação por time', 'Quando a categoria pontua por time, cada resultado é atribuído à dupla fixa.'],
-    ['Desempate', 'A classificação segue vitórias, saldo de games, games pró, vitórias no confronto direto, saldo de games no confronto direto e percentual de games pró, antes do sorteio da comissão. Os dois critérios de confronto são calculados automaticamente quando exatamente dois participantes seguem empatados nos critérios anteriores.'],
-    ['Atenção', 'Os dados do confronto direto são calculados a partir dos placares preenchidos na aba *_sum. Empates que persistirem após os critérios matemáticos aparecem sinalizados para definir o sorteio da comissão. No sorteio, valores maiores deixam o participante à frente. A planilha não altera os resultados salvos no MyPlacar.'],
+    ['Desempate', 'A classificação segue vitórias, saldo de games, games pró, vitórias no confronto direto, saldo de games no confronto direto e percentual de games pró. Os dois critérios de confronto são calculados automaticamente quando exatamente dois participantes seguem empatados nos critérios anteriores.'],
+    ['Atenção', 'Se persistir empate técnico, registre 1 na coluna Sorteio comissão* da aba *_sum, na linha do participante ou time vencedor do sorteio. A classificação numérica passa a considerar esse resultado; a ordem visual dos participantes permanece estável para manter o lançamento associado à pessoa ou time. Em Super 8 com um set, digite somente o placar do lado A; o lado B completa 7 games automaticamente. A planilha não altera os resultados salvos no MyPlacar.'],
   ]);
   instructions['!cols'] = [{ wch: 25 }, { wch: 110 }];
   XLSX.utils.book_append_sheet(workbook, instructions, 'Instruções');
-  XLSX.writeFile(workbook, `${(event.name || 'Evento').replace(/[\\/:*?"<>|]/g, '_')}_resultados.xlsx`);
+  XLSX.writeFile(workbook, `${(event.name || 'Evento').replace(/[\\/:*?"<>|]/g, '_')}_resultados.xlsx`, { compression: true });
 };
