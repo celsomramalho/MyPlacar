@@ -15,6 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { TournamentEntry, TournamentEvent, TournamentMatch } from '@modules/events/types';
 import { saveAdminEventCheckIn } from '@infra/firebase/events';
+import { findUserByPin, getDb } from '@infra/firebase';
 import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive, updateEntryCheckInDates } from '@modules/events/services/eventRegistrationPeriod';
 import { useCourtQueue } from '../hooks/useCourtQueue';
 import { useCourtMatchActions } from '../hooks/useCourtMatchActions';
@@ -82,6 +83,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const [isCourtBoardRotated, setIsCourtBoardRotated] = useState(false);
   const [rotationError, setRotationError] = useState<string | null>(null);
   const [isTvQrOpen, setIsTvQrOpen] = useState(false);
+  const [referrerName, setReferrerName] = useState('');
   const boardSectionRef = useRef<HTMLElement | null>(null);
   const { setModalConfig } = useUI();
 
@@ -92,6 +94,27 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const categoryColors = React.useMemo(() => getQueueCategoryColors(event.categories || []), [event.categories]);
   const boardSportId = event.sportId || event.config?.sportType || '';
   const boardSport = SPORT_LIST.find((sport) => sport.id === boardSportId);
+  const referrerPin = adminPin?.trim() || new URLSearchParams(window.location.search).get('pin_ref') || '';
+
+  useEffect(() => {
+    let isCurrent = true;
+    const loadReferrerName = async () => {
+      if (!referrerPin) {
+        setReferrerName('');
+        return;
+      }
+      try {
+        const db = await getDb();
+        if (!db) return;
+        const user = await findUserByPin(db, referrerPin);
+        if (isCurrent) setReferrerName(user?.nickname || user?.name?.split(' ')[0] || '');
+      } catch {
+        if (isCurrent) setReferrerName('');
+      }
+    };
+    void loadReferrerName();
+    return () => { isCurrent = false; };
+  }, [referrerPin]);
 
   useEffect(() => {
     if (!showCourtBoard) return;
@@ -388,13 +411,33 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
               })}
             </div>
           ) : <div className="flex min-h-[45vh] items-center justify-center text-center text-xl font-black text-slate-400">Nenhuma partida em quadra no momento.</div>}
-          <footer className="mx-auto mt-8 max-w-[1800px] text-center text-xs font-semibold text-slate-500">Atualização automática em tempo real</footer>
+          <footer className="mx-auto mt-8 flex max-w-[1800px] flex-col items-center gap-2 text-center text-xs font-semibold text-slate-500">
+            <span>Atualização automática em tempo real</span>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+              <span>Criado e desenvolvido por:</span>
+              <span className="inline-flex items-center gap-1 font-black text-slate-300">
+                <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" aria-hidden="true">
+                  <rect x="2" y="6" width="28" height="20" rx="4" fill="#1e293b" />
+                  <path d="M2 10C2 7.79086 3.79086 6 6 6H26C28.2091 6 30 7.79086 30 10V11H2V10Z" fill="#334155" />
+                  <rect x="8" y="4" width="2" height="4" rx="1" fill="#94a3b8" />
+                  <rect x="22" y="4" width="2" height="4" rx="1" fill="#94a3b8" />
+                  <rect x="5" y="13" width="10" height="10" rx="1" fill="#ef4444" />
+                  <rect x="9" y="15" width="2" height="6" rx="1" stroke="white" strokeWidth="1.5" fill="none" />
+                  <rect x="17" y="13" width="10" height="10" rx="1" fill="#3b82f6" />
+                  <path d="M21 16H23L21 20H23" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>MyPlacar</span>
+              </span>
+              <span aria-hidden="true">•</span>
+              <a href="https://www.myplacar.app.br/" target="_blank" rel="noreferrer" className="text-blue-300 hover:text-blue-200">by myplacar.app.br</a>
+            </div>
+          </footer>
         </section>,
         document.body
       )}
 
       {isTvQrOpen && createPortal((() => {
-        const tvUrl = buildPublicTvUrl(event.pin);
+        const tvUrl = buildPublicTvUrl(event.pin, referrerPin, referrerName);
         return (
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/80 p-4" role="dialog" aria-modal="true" aria-labelledby="public-tv-qr-title">
             <div className="w-full max-w-sm rounded-3xl bg-white p-5 text-center text-slate-900 shadow-2xl">
@@ -403,6 +446,11 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
                 <button type="button" onClick={() => setIsTvQrOpen(false)} className="rounded-xl bg-slate-100 p-2 text-slate-600 hover:bg-slate-200" aria-label="Fechar QR Code"><X size={18} /></button>
               </div>
               <p className="mb-4 text-sm font-semibold text-slate-500">Leia o QR Code para abrir o painel sem cadastro no MyPlacar.</p>
+              {referrerPin && (
+                <p className="-mt-2 mb-3 text-xs font-semibold text-slate-500">
+                  Indicado por <span className="font-black text-slate-700">{referrerName || `PIN ${referrerPin}`}</span>
+                </p>
+              )}
               <div className="mx-auto inline-flex rounded-2xl border border-slate-200 bg-white p-3">
                 <QRCodeSVG value={tvUrl} size={232} level="M" includeMargin />
               </div>

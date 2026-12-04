@@ -91,6 +91,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
     const resetParams = getPasswordResetParams();
     if (resetParams.isResetPassword && resetParams.oobCode) return 'reset_password';
     if (resetParams.isResetPassword) return 'reset_link_missing';
+    if (params.get('mode') === 'register') return 'register';
     return (params.get('ref') || params.get('pin_ref') || params.get('joinEvent')) ? 'register' : 'login';
   });
 
@@ -119,7 +120,7 @@ export const AuthScreen: React.FC<Props> = ({ onAuthSuccess, onCheckUpdate, setI
   
   const [referralPin, setReferralPin] = useState(() => {
     const params = new URLSearchParams(globalThis.location.search);
-    return initialReferralPin || params.get('refPin') || params.get('pin_ref') || params.get('ref') || '';
+    return params.get('refPin') || params.get('pin_ref') || params.get('ref') || initialReferralPin || '';
   });
   const [lookupName, setLookupName] = useState('');
   const [isSearchingReferral, setIsSearchingReferral] = useState(false);

@@ -2605,6 +2605,7 @@ export const EventDetailScreen: React.FC<Props> = ({
           {isAthleteCourtBoardOpen && (
             <CourtQueuePanel
               event={event}
+              adminPin={userProfile.pin}
               isReadOnly
               compact
               initialBoardOpen
