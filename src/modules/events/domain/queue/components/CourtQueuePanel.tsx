@@ -30,6 +30,10 @@ import { QRCodeSVG } from 'qrcode.react';
 import { buildPublicTvUrl } from '../../../services/publicTvUrl';
 import { LazySportIcon } from '@shared/components/LazySportIcon';
 
+type ScreenOrientationWithLock = ScreenOrientation & {
+  lock?: (orientation: 'landscape') => Promise<void>;
+};
+
 export interface CourtQueuePanelProps {
   event: TournamentEvent;
   isReadOnly?: boolean;
@@ -113,7 +117,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
       return;
     }
 
-    const orientation = screen.orientation;
+    const orientation = screen.orientation as ScreenOrientationWithLock | undefined;
     const boardElement = boardSectionRef.current;
     if (!orientation || typeof orientation.lock !== 'function' || !boardElement?.requestFullscreen) {
       setRotationError('Este navegador não permite girar a tela.');
