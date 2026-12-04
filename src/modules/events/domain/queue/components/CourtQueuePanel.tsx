@@ -11,7 +11,7 @@
  * @see docs/PLANO_REFATORACAO_FILA_QUADRAS.md — Fase 4
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { TournamentEntry, TournamentEvent, TournamentMatch } from '@modules/events/types';
 import { saveAdminEventCheckIn } from '@infra/firebase/events';
@@ -76,7 +76,9 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
   const [savingCheckInKeys, setSavingCheckInKeys] = useState<Set<string>>(() => new Set());
   const [showCourtBoard, setShowCourtBoard] = useState(initialBoardOpen);
   const [isCourtBoardRotated, setIsCourtBoardRotated] = useState(false);
+  const [rotationError, setRotationError] = useState<string | null>(null);
   const [isTvQrOpen, setIsTvQrOpen] = useState(false);
+  const boardSectionRef = useRef<HTMLElement | null>(null);
   const { setModalConfig } = useUI();
 
   // Hook de leitura e estado reativo
@@ -91,8 +93,49 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
     if (!showCourtBoard) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previousOverflow; };
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (document.fullscreenElement === boardSectionRef.current) {
+        screen.orientation?.unlock();
+        void document.exitFullscreen().catch(() => {});
+      }
+    };
   }, [showCourtBoard]);
+
+  const toggleCourtBoardOrientation = async () => {
+    setRotationError(null);
+    if (isCourtBoardRotated) {
+      screen.orientation?.unlock();
+      setIsCourtBoardRotated(false);
+      if (document.fullscreenElement === boardSectionRef.current) {
+        await document.exitFullscreen().catch(() => {});
+      }
+      return;
+    }
+
+    const orientation = screen.orientation;
+    const boardElement = boardSectionRef.current;
+    if (!orientation || typeof orientation.lock !== 'function' || !boardElement?.requestFullscreen) {
+      setRotationError('Este navegador não permite girar a tela.');
+      return;
+    }
+
+    try {
+      await boardElement.requestFullscreen();
+      await orientation.lock('landscape');
+      setIsCourtBoardRotated(true);
+    } catch {
+      orientation.unlock();
+      if (document.fullscreenElement === boardElement) await document.exitFullscreen().catch(() => {});
+      setIsCourtBoardRotated(false);
+      setRotationError('Não foi possível girar. Verifique se a rotação automática está ativada.');
+    }
+  };
+
+  const closeCourtBoard = () => {
+    setShowCourtBoard(false);
+    onCloseCourtBoard?.();
+  };
 
   const getCanonicalEntry = (entry: TournamentEntry) => {
     const entries = event.entries || [];
@@ -259,10 +302,9 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
 
       {showCourtBoard && createPortal(
         <section
+          ref={boardSectionRef}
           className="z-[100] overflow-auto bg-slate-950 p-4 text-white sm:p-7 lg:p-10"
-          style={isCourtBoardRotated
-            ? { position: 'fixed', top: '50%', left: '50%', width: '100dvh', height: '100dvw', transform: 'translate(-50%, -50%) rotate(90deg)', transformOrigin: 'center' }
-            : { position: 'fixed', inset: 0 }}
+          style={{ position: 'fixed', inset: 0 }}
         >
           <header className="mx-auto mb-4 flex max-w-[1800px] flex-col items-stretch gap-2">
             <div className="flex min-w-0 flex-col gap-1">
@@ -279,13 +321,14 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
               <p className="whitespace-nowrap text-xs font-semibold text-slate-400">{queue.courtStates.filter((court) => court.activeMatch).length} partidas em andamento</p>
             </div>
             <div className="flex flex-nowrap items-center gap-2">
-              <button type="button" onClick={() => setIsCourtBoardRotated((rotated) => !rotated)} title={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} aria-label={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800"><RotateCw size={18} /></button>
+              <button type="button" onClick={() => void toggleCourtBoardOrientation()} title={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} aria-label={isCourtBoardRotated ? 'Voltar à orientação normal' : 'Rotacionar painel'} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 text-slate-200 hover:bg-slate-800"><RotateCw size={18} /></button>
               <button type="button" onClick={() => setIsTvQrOpen(true)} title="Mostrar QR Code para abrir este painel" className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-black text-slate-100 hover:bg-slate-700"><QrCode size={16} />TV ao vivo</button>
-              <button type="button" onClick={() => { setShowCourtBoard(false); onCloseCourtBoard?.(); }} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-800 px-3 text-xs font-black hover:bg-slate-700">
+              <button type="button" onClick={closeCourtBoard} className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-800 px-3 text-xs font-black hover:bg-slate-700">
                 {boardCloseLabel === 'Fechar' && <PowerOff size={16} />}
                 {boardCloseLabel}
               </button>
             </div>
+            {rotationError && <p role="status" className="text-xs font-bold text-amber-300">{rotationError}</p>}
           </header>
           {queue.courtStates.some((court) => court.activeMatch) ? (
             <div className="mx-auto grid max-w-[1800px] grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-3">

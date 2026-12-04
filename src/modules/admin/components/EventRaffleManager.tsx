@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, CircleAlert, Dices, Edit2, Eye, Gift, Plus, RotateCcw, Trash2, UsersRound, X } from 'lucide-react';
 import type { EventRaffle, EventRaffleDraw, EventRafflePrize, TournamentEntry, TournamentEvent } from '@modules/events/types';
 import { entryHasFinishedMatchOnDate, getTodayDateStr } from '@modules/events/services/eventRegistrationPeriod';
@@ -45,13 +45,17 @@ const dateFromTimestamp = (timestamp?: number) => {
   return `${get('year')}-${get('month')}-${get('day')}`;
 };
 
-const RaffleLog: React.FC<{ draws: EventRaffleDraw[]; getDrawDate: (draw: EventRaffleDraw) => string }> = ({ draws, getDrawDate }) => (
+const RaffleLog: React.FC<{ draws: EventRaffleDraw[]; prizes: EventRafflePrize[]; getDrawDate: (draw: EventRaffleDraw) => string }> = ({ draws, prizes, getDrawDate }) => (
   <div className="space-y-2">
     <h4 className="text-xs font-black text-slate-700">Histórico do sorteio</h4>
     {draws.length === 0 ? <p className="text-xs text-slate-400">Os resultados aparecerão aqui.</p> : [...draws].reverse().map((draw) => (
       <div key={draw.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-white p-3">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-black text-slate-800">{draw.prizeName} · {draw.winnerName}</p>
+        {prizes.find((prize) => prize.id === draw.prizeId)?.imageUrl
+          ? <img src={prizes.find((prize) => prize.id === draw.prizeId)?.imageUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 bg-slate-50 object-cover" />
+          : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-500"><Gift size={18} /></span>}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-black text-slate-800">{draw.prizeName}</p>
+          <p className="truncate text-xs font-bold text-slate-700">{draw.winnerName}</p>
           <p className="text-[10px] font-bold text-slate-400">{formatDate(getDrawDate(draw))} · rodada {draw.order} · {new Date(draw.drawnAt).toLocaleString('pt-BR')}</p>
           {draw.annulmentReason && <p className="text-[10px] font-bold text-rose-600">Anulado: {draw.annulmentReason}</p>}
         </div>
@@ -73,6 +77,8 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [eligibleListDate, setEligibleListDate] = useState<string | null>(null);
   const [isCompressingImage, setIsCompressingImage] = useState(false);
+  const [revealingDrawId, setRevealingDrawId] = useState<string | null>(null);
+  const [rollingNameIndex, setRollingNameIndex] = useState(0);
   const prizeImageInputRef = useRef<HTMLInputElement>(null);
 
   const getPrizeDate = (prize: EventRafflePrize) => prize.drawDate || fallbackDate;
@@ -155,6 +161,40 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
   const getPrizeCompletedCount = (prize: EventRafflePrize) => getPrizeConfirmedCount(prize) + getPrizeUnawardedCount(prize);
   const getCurrentPrize = (date: string) => raffle.prizes.find((prize) => getPrizeDate(prize) === date && getPrizeCompletedCount(prize) < prize.quantity);
   const getPendingDraw = (date: string) => [...raffle.draws].reverse().find((draw) => draw.status === 'pending' && getDrawDate(draw) === date);
+  const revealingDraw = revealingDrawId ? raffle.draws.find((draw) => draw.id === revealingDrawId && draw.status === 'pending') : undefined;
+  const revealingPrize = revealingDraw ? prizeById.get(revealingDraw.prizeId) : undefined;
+  const rollingNames = revealingDraw && revealingPrize
+    ? getEligibleForPrize(getDrawDate(revealingDraw), revealingPrize)
+      .filter((entry) => !(
+        (normalize(entry.pin) && normalize(entry.pin) === normalize(revealingDraw.entryPin)) ||
+        (normalize(entry.email) && normalize(entry.email) === normalize(revealingDraw.entryEmail)) ||
+        (entry.registrationId !== undefined && entry.registrationId === revealingDraw.registrationId)
+      ))
+      .map((entry) => entry.nickname || entry.name)
+    : [];
+
+  useEffect(() => {
+    if (!revealingDrawId || !revealingDraw) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setRevealingDrawId(null);
+      return;
+    }
+    let elapsed = 0;
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      if (elapsed >= 1500) {
+        setRevealingDrawId(null);
+        return;
+      }
+      setRollingNameIndex((index) => (index + 1) % Math.max(1, rollingNames.length));
+      const progress = elapsed / 1500;
+      const delay = 45 + Math.round(progress ** 3 * 175);
+      elapsed += delay;
+      timeoutId = setTimeout(tick, delay);
+    };
+    timeoutId = setTimeout(tick, 45);
+    return () => clearTimeout(timeoutId);
+  }, [revealingDrawId, revealingDraw?.id, rollingNames.length]);
   const getGroupConfirmedCount = (date: string) => groups.find((group) => group.date === date)?.draws.filter((draw) => draw.status === 'confirmed').length || 0;
   const totalPrizeCount = raffle.prizes.length;
   const totalRounds = raffle.prizes.reduce((sum, prize) => sum + Math.max(0, prize.quantity), 0);
@@ -220,6 +260,8 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
       drawnAt: Date.now(), status: 'pending',
     };
     saveRaffle({ draws: [...raffle.draws, draw] });
+    setRollingNameIndex(0);
+    setRevealingDrawId(draw.id);
   };
 
   const resolveDraw = (date: string, status: 'confirmed' | 'annulled', reason?: string) => {
@@ -303,7 +345,12 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
   const genderAvailability = (date: string, gender: EventRafflePrize['gender']) => getRemainingEntries(date).filter((entry) => !gender || gender === 'both' || entry.gender === gender).length;
   const eligibleListGroup = eligibleListDate ? groups.find((group) => group.date === eligibleListDate) : undefined;
   const eligibleListPrize = eligibleListGroup ? getCurrentPrize(eligibleListGroup.date) : undefined;
-  const eligibleListEntries = eligibleListGroup && eligibleListPrize ? getEligibleForPrize(eligibleListGroup.date, eligibleListPrize) : [];
+  const eligibleListEntries = eligibleListGroup && eligibleListPrize
+    ? [...getEligibleForPrize(eligibleListGroup.date, eligibleListPrize)].sort((a, b) =>
+      (a.nickname || a.name || '').localeCompare(b.nickname || b.name || '', 'pt-BR', { sensitivity: 'base' }) ||
+      (a.registrationId || 0) - (b.registrationId || 0)
+    )
+    : [];
   const overallStatus = deriveOverallStatus(raffle.groupStates || {}, raffle.prizes, raffle.draws);
   const settingsLabel = `${settings.scope === 'event' ? 'check-in em qualquer dia do evento' : 'check-in na data do grupo'} · ${settings.requirePresence ? 'presença exigida' : 'presença não exigida'} · ${settings.winnerLimit === 'day' ? 'um brinde por dia' : 'um brinde no evento inteiro'}`;
 
@@ -386,9 +433,14 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
               {pending ? <div className="space-y-4 rounded-3xl border-2 border-amber-200 bg-amber-50 p-5 text-center">
                 {groupPendingPrize?.imageUrl && <img src={groupPendingPrize.imageUrl} alt={pending.prizeName} className="mx-auto h-32 max-w-full rounded-2xl object-contain" />}
                 <p className="text-xs font-black uppercase tracking-wider text-amber-700">{pending.prizeName} · rodada {pending.order} de {rounds}</p>
-                <h4 className="text-3xl font-black text-slate-900">{pending.winnerName}</h4>
-                <p className="text-xs font-bold text-slate-500">Inscrição {pending.registrationId ?? '—'} · {pendingEligible.length} elegível(is) para este brinde</p>
-                {canOperateDraw && !isReadOnly && <div className="flex flex-wrap justify-center gap-2">
+                {revealingDraw?.id === pending.id ? <div className="flex min-h-20 flex-col items-center justify-center gap-2" aria-live="polite" aria-atomic="true">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-amber-700">Sorteando ganhador</span>
+                  <h4 className="max-w-full truncate text-3xl font-black text-slate-900">{rollingNames.length ? rollingNames[rollingNameIndex % rollingNames.length] : 'Sorteando…'}</h4>
+                </div> : <>
+                  <h4 className="text-3xl font-black text-slate-900">{pending.winnerName}</h4>
+                  <p className="text-xs font-bold text-slate-500">Inscrição {pending.registrationId ?? '—'} · {pendingEligible.length} elegível(is) para este brinde</p>
+                </>}
+                {canOperateDraw && !isReadOnly && revealingDraw?.id !== pending.id && <div className="flex flex-wrap justify-center gap-2">
                   <button type="button" onClick={() => resolveDraw(date, 'confirmed')} className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-black text-white"><Check size={16} /> Confirmar ganhador</button>
                   {settings.requirePresence && <button type="button" onClick={() => resolveDraw(date, 'annulled', 'Participante ausente')} className="inline-flex h-11 items-center gap-2 rounded-xl bg-rose-600 px-4 text-xs font-black text-white"><CircleAlert size={16} /> Ausente · anular</button>}
                   <button type="button" onClick={() => { if (window.confirm('Anular esta revelação e devolver o participante à disputa?')) resolveDraw(date, 'annulled', 'Novo sorteio solicitado'); }} className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-black text-slate-700"><RotateCcw size={16} /> Sortear novamente</button>
@@ -423,7 +475,7 @@ export const EventRaffleManager: React.FC<Props> = ({ event, onUpdateEvent, isRe
       })}
 
       {overallStatus === 'completed' && groups.length > 0 && <p className="rounded-xl bg-emerald-50 p-4 text-center text-sm font-black text-emerald-700">Todos os grupos de datas foram concluídos.</p>}
-      <RaffleLog draws={raffle.draws} getDrawDate={getDrawDate} />
+      <RaffleLog draws={raffle.draws} prizes={raffle.prizes} getDrawDate={getDrawDate} />
 
       {editingPrize && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { setEditingPrize(null); setIsNewPrize(false); } }}>
         <div role="dialog" aria-modal="true" aria-labelledby="raffle-prize-editor-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">

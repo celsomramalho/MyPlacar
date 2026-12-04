@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   History,
+  Gift,
   Check,
   Search,
   Instagram,
@@ -389,6 +390,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   const [deleteRequestReason, setDeleteRequestReason] = useState('');
   const [isSendingDeleteRequest, setIsSendingDeleteRequest] = useState(false);
   const [myHistoryOpen, setMyHistoryOpen] = useState(false);
+  const [raffleHistoryOpen, setRaffleHistoryOpen] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [isAthleteCourtBoardOpen, setIsAthleteCourtBoardOpen] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
@@ -2278,6 +2280,19 @@ export const EventDetailScreen: React.FC<Props> = ({
     currentUserEntry?.disabled || currentUserEntry?.paymentStatus === 'Cancelado'
   );
   const lockParticipantMatchControls = isChaveEvent || isSuper8 || (!canManageEvent && isCurrentPlayerCancelled);
+  const raffle = event.raffle;
+  const rafflePrizeById = new Map((raffle?.prizes || []).map((prize) => [prize.id, prize]));
+  const completedRaffleDraws = (raffle?.draws || []).filter((draw) => {
+    if (draw.status !== 'confirmed') return false;
+    const prize = rafflePrizeById.get(draw.prizeId);
+    const timestampParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date(draw.drawnAt));
+    const timestampDate = `${timestampParts.find((part) => part.type === 'year')?.value || ''}-${timestampParts.find((part) => part.type === 'month')?.value || ''}-${timestampParts.find((part) => part.type === 'day')?.value || ''}`;
+    const drawDate = draw.drawDate || prize?.drawDate || event.tournamentStartDate || timestampDate;
+    if (!Object.keys(raffle?.groupStates || {}).length) return raffle?.status === 'completed';
+    return raffle?.groupStates?.[drawDate]?.status === 'completed';
+  });
 
   return (
     <div className="flex flex-col h-screen bg-gray-50 overflow-hidden animate-in fade-in duration-300 font-sans">
@@ -2730,6 +2745,31 @@ export const EventDetailScreen: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {activeUserEntry && completedRaffleDraws.length > 0 && (
+              <section className="overflow-hidden rounded-2xl border border-amber-100 bg-white shadow-sm" aria-labelledby="event-raffle-history-title">
+                <button type="button" onClick={() => setRaffleHistoryOpen((open) => !open)} aria-expanded={raffleHistoryOpen} aria-controls="event-raffle-history-content" className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left">
+                  <span className="flex items-center gap-2"><Gift size={16} className="shrink-0 text-amber-500" /><span id="event-raffle-history-title" className="text-sm font-black text-slate-800">Histórico de sorteios</span></span>
+                  <ChevronDown size={18} className={`shrink-0 text-slate-400 transition-transform duration-200 ${raffleHistoryOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {raffleHistoryOpen && <div id="event-raffle-history-content" className="space-y-2 border-t border-slate-100 p-3">
+                  {[...completedRaffleDraws].sort((a, b) => a.drawnAt - b.drawnAt).map((draw) => {
+                    const prizeImage = rafflePrizeById.get(draw.prizeId)?.imageUrl;
+                    return <div key={draw.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-white p-3">
+                      {prizeImage
+                        ? <img src={prizeImage} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 bg-slate-50 object-cover" />
+                        : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-500"><Gift size={18} /></span>}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-black text-slate-800">{draw.prizeName}</p>
+                        <p className="truncate text-xs font-bold text-slate-700">{draw.winnerName}</p>
+                        <p className="text-[10px] font-bold text-slate-400">{new Date(draw.drawnAt).toLocaleString('pt-BR')}</p>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-700">Confirmado</span>
+                    </div>;
+                  })}
+                </div>}
+              </section>
             )}
 
             {showPremiumPredictionInterestBanner && (
