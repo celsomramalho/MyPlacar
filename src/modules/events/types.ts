@@ -340,6 +340,51 @@ export interface EventSponsor {
   createdAt?: number;
 }
 
+export interface EventRafflePrize {
+  id: string;
+  name: string;
+  quantity: number;
+  imageUrl?: string;
+  gender?: 'M' | 'F' | 'both';
+  /** Dia ao qual o brinde pertence e cuja rodada será organizada. */
+  drawDate?: string;
+  /** Vagas encerradas sem ganhador ao concluir o grupo, para preservar o histórico ao reabrir. */
+  closedSlots?: number;
+}
+
+export interface EventRaffleDraw {
+  id: string;
+  prizeId: string;
+  prizeName: string;
+  order: number;
+  entryPin: string;
+  entryEmail: string;
+  registrationId?: number;
+  winnerName: string;
+  drawnAt: number;
+  drawDate?: string;
+  status: 'pending' | 'confirmed' | 'annulled';
+  isPresent?: boolean;
+  resolvedAt?: number;
+  annulmentReason?: string;
+}
+
+export interface EventRaffle {
+  status: 'draft' | 'active' | 'completed';
+  prizes: EventRafflePrize[];
+  draws: EventRaffleDraw[];
+  /** Estado independente de cada grupo de brindes por data. */
+  groupStates?: Record<string, { status: 'draft' | 'active' | 'completed'; startedAt?: number; completedAt?: number; reopenedAt?: number }>;
+  startedAt?: number;
+  completedAt?: number;
+}
+
+export interface EventRaffleSettings {
+  scope: 'day' | 'event';
+  requirePresence: boolean;
+  winnerLimit?: 'day' | 'event';
+}
+
 export interface TournamentEvent {
   pin: string;
   name: string;
@@ -351,6 +396,8 @@ export interface TournamentEvent {
   matches?: TournamentMatch[];
   entries?: TournamentEntry[];
   sponsors?: EventSponsor[];
+  raffleSettings?: EventRaffleSettings;
+  raffle?: EventRaffle;
   coAdminPins?: string[];
   /** PINs com acesso operacional restrito no evento. */
   helperPins?: string[];

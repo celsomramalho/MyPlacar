@@ -15,7 +15,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { TournamentEntry, TournamentEvent, TournamentMatch } from '@modules/events/types';
 import { saveAdminEventCheckIn } from '@infra/firebase/events';
-import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive } from '@modules/events/services/eventRegistrationPeriod';
+import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive, updateEntryCheckInDates } from '@modules/events/services/eventRegistrationPeriod';
 import { useCourtQueue } from '../hooks/useCourtQueue';
 import { useCourtMatchActions } from '../hooks/useCourtMatchActions';
 import { QueueHeaderStats } from './QueueHeaderStats';
@@ -167,7 +167,7 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
       ...entry,
       checkedIn,
       checkInDate: checkedIn ? today : undefined,
-      checkInDates: [],
+      checkInDates: updateEntryCheckInDates(entry, checkedIn, today),
     };
     setSavingCheckInKeys((current) => new Set(current).add(key));
     try {

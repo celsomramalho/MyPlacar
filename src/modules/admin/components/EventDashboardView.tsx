@@ -9,6 +9,7 @@ import {
   DollarSign,
   CheckCircle2,
   Award,
+  Gift,
   ShieldAlert,
   Menu,
   Search,
@@ -22,9 +23,10 @@ import { EventRegistrationsManager } from './EventRegistrationsManager';
 import { EventFormedTeamsView } from './EventFormedTeamsView';
 import { EventSponsorsManager } from './EventSponsorsManager';
 import { EventPaymentsView } from './EventPaymentsView';
+import { EventRaffleManager } from './EventRaffleManager';
 import { calculateQueueState } from '@modules/events/domain/queue';
 import { isCoAdminOfEvent, isEventHelper, isJudgeOfEvent, isPrimaryAdminEmail } from '@modules/events/services/eventAdminAccess';
-import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive } from '@modules/events/services/eventRegistrationPeriod';
+import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive, updateEntryCheckInDates } from '@modules/events/services/eventRegistrationPeriod';
 import { getEventPaymentStats } from '@modules/events/services/eventPaymentStats';
 import { clearEventCheckInHistory, saveAdminEventCheckIn } from '@infra/firebase/events';
 import { getSearchInputStyles } from '@shared/utils/searchInputStyle';
@@ -37,6 +39,7 @@ export type EventDashboardTab =
   | 'formed-teams'
   | 'pending-payments'
   | 'checkins'
+  | 'raffle'
   | 'sponsors';
 
 interface Props {
@@ -103,6 +106,8 @@ export const EventDashboardView: React.FC<Props> = ({
   const entries = event.entries || [];
   const pairs = event.pairs || [];
   const sponsors = event.sponsors || [];
+  const rafflePrizeCount = event.raffle?.prizes.length || 0;
+  const raffleRoundCount = (event.raffle?.prizes || []).reduce((sum, prize) => sum + prize.quantity, 0);
 
   const queueState = calculateQueueState(event);
   const { freeCourtsCount, busyCourtsCount, interdictedCourtsCount } = queueState;
@@ -242,7 +247,7 @@ export const EventDashboardView: React.FC<Props> = ({
     setSavingCheckInEmail(entry.email);
     try {
       const today = getTodayDateStr();
-      const updatedEntry = { ...entry, checkedIn, checkInDate: checkedIn ? today : undefined, checkInDates: [] };
+      const updatedEntry = { ...entry, checkedIn, checkInDate: checkedIn ? today : undefined, checkInDates: updateEntryCheckInDates(entry, checkedIn, today) };
       await saveAdminEventCheckIn(event.pin, adminEmail, adminPin || '', updatedEntry);
       const updatedEntries = entries.map((current) =>
         current.email?.toLowerCase().trim() === entry.email?.toLowerCase().trim()
@@ -290,9 +295,30 @@ export const EventDashboardView: React.FC<Props> = ({
   const safeUpdateEvent = (updated: TournamentEvent) => {
     if (isReadOnly) return;
     if (isHelper) {
-      const allowedKeys = new Set(['matches', 'pairs', 'entries']);
+      const allowedKeys = new Set(['matches', 'pairs', 'entries', 'raffle']);
       const changedKeys = Object.keys(updated).filter((key) => (updated as any)[key] !== (event as any)[key]);
       if (changedKeys.some((key) => !allowedKeys.has(key))) return;
+      const oldRaffle = event.raffle;
+      const nextRaffle = updated.raffle;
+      const invalidDrawChange = (nextRaffle?.draws || []).some((draw) => {
+        const previousDraw = oldRaffle?.draws.find((item) => item.id === draw.id);
+        if (!previousDraw) return draw.status !== 'pending';
+        const immutableFields = ['prizeId', 'prizeName', 'order', 'entryPin', 'entryEmail', 'registrationId', 'winnerName', 'drawnAt', 'drawDate'] as const;
+        if (immutableFields.some((field) => draw[field] !== previousDraw[field])) return true;
+        return draw.status !== previousDraw.status && previousDraw.status !== 'pending';
+      });
+      const invalidGroupChange = Object.entries(nextRaffle?.groupStates || {}).some(([date, state]) => {
+        const previousState = oldRaffle?.groupStates?.[date];
+        if (!previousState) return state.status !== 'active';
+        return state.status !== previousState.status && !(previousState.status === 'draft' && state.status === 'active') && !(previousState.status === 'active' && state.status === 'completed');
+      });
+      if (changedKeys.includes('raffle') && (
+        JSON.stringify(oldRaffle?.prizes || []) !== JSON.stringify(nextRaffle?.prizes || []) ||
+        JSON.stringify(event.raffleSettings || {}) !== JSON.stringify(updated.raffleSettings || {}) ||
+        (oldRaffle?.draws || []).some((draw) => !(nextRaffle?.draws || []).some((nextDraw) => nextDraw.id === draw.id)) ||
+        invalidDrawChange || invalidGroupChange ||
+        (nextRaffle?.status !== oldRaffle?.status && !(oldRaffle?.status === 'draft' && nextRaffle?.status === 'active') && !(oldRaffle?.status === 'active' && nextRaffle?.status === 'completed'))
+      )) return;
     }
     onUpdateEvent(updated);
   };
@@ -718,6 +744,24 @@ export const EventDashboardView: React.FC<Props> = ({
             </div>
           </button>
 
+          {!isJudge && <button
+            onClick={() => setActiveTab('raffle')}
+            className={`p-3 sm:p-4 rounded-2xl border text-left transition-all flex flex-col justify-between space-y-2 ${
+              activeTab === 'raffle'
+                ? 'bg-amber-500 text-white border-amber-500 shadow-md scale-[1.02]'
+                : 'bg-slate-50/80 hover:bg-white text-slate-700 border-slate-200 hover:border-amber-300'
+            }`}
+          >
+            <div className="flex w-full items-center justify-between">
+              <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${activeTab === 'raffle' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-600'}`}><Gift size={18} /></div>
+              <span className="text-2xl font-black leading-none">{raffleRoundCount}</span>
+            </div>
+            <div>
+              <p className={`text-[10px] font-black ${activeTab === 'raffle' ? 'text-amber-100' : 'text-slate-400'}`}>Sorteios</p>
+              <p className={`mt-1 text-[9px] font-bold ${activeTab === 'raffle' ? 'text-white/80' : 'text-slate-500'}`}>{rafflePrizeCount} brindes · {raffleRoundCount} rodadas</p>
+            </div>
+          </button>}
+
           {!isJudge && <>
           {/* Card: Patrocinadores */}
           <button
@@ -937,6 +981,17 @@ export const EventDashboardView: React.FC<Props> = ({
             </div>
           )}
         </section>
+      )}
+
+      {!isJudge && activeTab === 'raffle' && (
+        <EventRaffleManager
+          event={event}
+          onUpdateEvent={safeUpdateEvent}
+          isReadOnly={isReadOnly}
+          canManagePrizes={!isReadOnly && (isPrimary || isCoAdmin)}
+          canOperateDraw={!isReadOnly && (isPrimary || isCoAdmin || isHelper)}
+          isPrimaryAdmin={isPrimary}
+        />
       )}
     </div>
   );

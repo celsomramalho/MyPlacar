@@ -13,6 +13,7 @@ import {
   entryHasFinishedMatchOnDate,
   isEntryCheckedInToday,
   getTodayDateStr,
+  updateEntryCheckInDates,
 } from '@modules/events/services/eventRegistrationPeriod';
 import { EventRegistrationForm } from '@modules/events/domain/registration';
 import { reconcileLegacyPendingPaymentAmounts } from '@modules/events/domain/registration/engine/pricingEngine';
@@ -184,7 +185,7 @@ export const EventRegistrationsManager: React.FC<Props> = ({
       ...entry,
       checkedIn: nextChecked,
       checkInDate: nextChecked ? todayStr : undefined,
-      checkInDates: [],
+      checkInDates: updateEntryCheckInDates(entry, nextChecked, todayStr),
     };
 
     const db = getDb();

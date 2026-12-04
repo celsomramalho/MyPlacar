@@ -26,6 +26,7 @@ import {
   Download,
   Upload,
   FileSpreadsheet,
+  Gift,
 } from 'lucide-react';
 import {
   EVENT_STATUS_OPTIONS,
@@ -78,6 +79,7 @@ import {
 export type EventConfigBlockKey =
   | 'evento'
   | 'configuracoes'
+  | 'sorteios'
   | 'motorPreditivo'
   | 'coadministradores'
   | 'gruposCategorias'
@@ -109,6 +111,7 @@ export const EVENT_CONFIG_BLOCKS: EventBlockMenuItem[] = [
   { key: 'esporte', label: 'Esporte', icon: Activity, isAdminOnly: false },
   { key: 'juizes', label: 'Juízes', icon: Gavel, isAdminOnly: false },
   { key: 'auxiliares', label: 'Auxiliares do evento', icon: ShieldCheck, isAdminOnly: false },
+  { key: 'sorteios', label: 'Sorteios', icon: Gift },
 ];
 
 interface FormBlockProps {
@@ -170,6 +173,7 @@ const FormBlock: React.FC<FormBlockProps> = ({ id, title, icon: Icon, isOpen, on
     'event-block-esporte': 10,
     'event-block-juizes': 11,
     'event-block-auxiliares': 12,
+    'event-block-sorteios': 13,
   };
   return (
   <div id={id} style={{ order: id ? blockOrder[id] : undefined }} className="rounded-2xl border border-slate-200 bg-white overflow-hidden scroll-mt-4">
@@ -601,6 +605,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
   const [openSections, setOpenSections] = useState({
     evento: initialBlock === 'evento',
     configuracoes: initialBlock === 'configuracoes',
+    sorteios: initialBlock === 'sorteios',
     motorPreditivo: initialBlock === 'motorPreditivo',
     coadministradores: initialBlock === 'coadministradores',
     gruposCategorias: initialBlock === 'gruposCategorias',
@@ -618,6 +623,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
       setOpenSections({
         evento: initialBlock === 'evento',
         configuracoes: initialBlock === 'configuracoes',
+        sorteios: initialBlock === 'sorteios',
         motorPreditivo: initialBlock === 'motorPreditivo',
         coadministradores: initialBlock === 'coadministradores',
         gruposCategorias: initialBlock === 'gruposCategorias',
@@ -654,6 +660,7 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
     setOpenSections({
       evento: false,
       configuracoes: false,
+      sorteios: false,
       motorPreditivo: false,
       coadministradores: false,
       gruposCategorias: false,
@@ -2000,6 +2007,53 @@ export const EventConfigForm: React.FC<EventConfigFormProps> = ({
           onAdd={(pin) => handleChangeHelperPins([...new Set([...helperPins, pin])])}
           onRemove={(pin) => handleChangeHelperPins(helperPins.filter((item) => item.toUpperCase().trim() !== pin.toUpperCase().trim()))}
         />
+      </FormBlock>
+
+      {/* Configurações próprias do sorteio */}
+      <FormBlock
+        id="event-block-sorteios"
+        title="Sorteios"
+        icon={Gift}
+        isOpen={openSections.sorteios}
+        onToggle={() => toggleSection('sorteios')}
+      >
+        <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+          <div>
+            <p className="text-xs font-black text-amber-800">Elegibilidade, presença e repetição de ganhadores</p>
+            <p className="mt-1 text-[10px] font-bold text-slate-500">Brindes e rodadas são gerenciados no card Sorteios do evento.</p>
+          </div>
+          <label className="space-y-1 text-[10px] font-black text-slate-500">Participantes elegíveis
+            <select
+              value={editingEvent.raffleSettings?.scope || 'day'}
+              disabled={isReadOnlyRegistration || editingEvent.raffle?.status === 'active' || editingEvent.raffle?.status === 'completed'}
+              onChange={(e) => handleProtectedChange({ ...editingEvent, raffleSettings: { scope: e.target.value as 'day' | 'event', requirePresence: editingEvent.raffleSettings?.requirePresence ?? true, winnerLimit: editingEvent.raffleSettings?.winnerLimit || 'event' } })}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:bg-slate-100"
+            >
+              <option value="day">Check-in do dia do sorteio</option>
+              <option value="event">Check-in em qualquer dia do evento</option>
+            </select>
+          </label>
+          <label className="space-y-1 text-[10px] font-black text-slate-500">Limite de brindes por participante
+            <select
+              value={editingEvent.raffleSettings?.winnerLimit || 'event'}
+              disabled={isReadOnlyRegistration || editingEvent.raffle?.status === 'active' || editingEvent.raffle?.status === 'completed'}
+              onChange={(e) => handleProtectedChange({ ...editingEvent, raffleSettings: { scope: editingEvent.raffleSettings?.scope || 'day', requirePresence: editingEvent.raffleSettings?.requirePresence ?? true, winnerLimit: e.target.value as 'day' | 'event' } })}
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 disabled:bg-slate-100"
+            >
+              <option value="day">No máximo um brinde por dia</option>
+              <option value="event">No máximo um brinde no evento inteiro</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs font-bold text-slate-700">
+            <input
+              type="checkbox"
+              checked={editingEvent.raffleSettings?.requirePresence ?? true}
+              disabled={isReadOnlyRegistration || editingEvent.raffle?.status === 'active' || editingEvent.raffle?.status === 'completed'}
+              onChange={(e) => handleProtectedChange({ ...editingEvent, raffleSettings: { scope: editingEvent.raffleSettings?.scope || 'day', requirePresence: e.target.checked, winnerLimit: editingEvent.raffleSettings?.winnerLimit || 'event' } })}
+            />
+            Exigir que o ganhador esteja presente
+          </label>
+        </div>
       </FormBlock>
 
       {/* ── Botões de Ação ────────────────────────────────────────────────────── */}

@@ -24,7 +24,7 @@ import { updateUserProfileFields } from '@infra/firebase/users';
 import { updateEvent, saveEventEntry, deleteEventEntry, saveAdminEventCheckIn } from '@infra/firebase/events';
 import type { Firestore } from 'firebase/firestore';
 import { useUI } from '@modules/ui';
-import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive } from '@modules/events/services/eventRegistrationPeriod';
+import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive, updateEntryCheckInDates } from '@modules/events/services/eventRegistrationPeriod';
 
 import {
   CategoryAccordionItem,
@@ -86,7 +86,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
       ...entry,
       checkedIn: !checked,
       checkInDate: checked ? undefined : today,
-      checkInDates: [],
+      checkInDates: updateEntryCheckInDates(entry, !checked, today),
     };
     try {
       const effectiveEmail = adminEmail || getAuthInstance()?.currentUser?.email || '';

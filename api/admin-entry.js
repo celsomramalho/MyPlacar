@@ -408,6 +408,10 @@ export default async function handler(req, res) {
 
     if (action === "clear-checkin-history") {
       const eventRef = db.collection("events").doc(eventPin);
+      const currentEventSnap = await eventRef.get();
+      if (currentEventSnap.data()?.raffleSettings?.scope === "event") {
+        return res.status(200).json({ success: true, cleaned: 0, preservedForEventRaffle: true });
+      }
       const migrationRef = eventRef.collection("maintenance_migrations").doc("checkin_history_v1");
       const migrationSnap = await migrationRef.get();
       if (migrationSnap.exists) return res.status(200).json({ success: true, cleaned: 0, alreadyDone: true });
@@ -475,10 +479,13 @@ export default async function handler(req, res) {
           return;
         }
         const data = existingEntry.data();
+        const checkInDates = new Set(Array.isArray(data.checkInDates) ? data.checkInDates : []);
+        if (entry.checkedIn) checkInDates.add(today);
+        else checkInDates.delete(today);
         transaction.set(entryRef, {
           checkedIn: entry.checkedIn,
           checkInDate: entry.checkedIn ? today : null,
-          checkInDates: admin.firestore.FieldValue.delete(),
+          checkInDates: Array.from(checkInDates),
         }, { merge: true });
         transaction.set(auditRef, {
           id: auditRef.id,

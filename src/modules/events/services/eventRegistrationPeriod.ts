@@ -212,3 +212,15 @@ export const isEntryCheckedInToday = (
 
   return false;
 };
+
+/** Keeps past attendance dates while toggling today's check-in. */
+export const updateEntryCheckInDates = (
+  entry: Pick<import('../types').TournamentEntry, 'checkInDates'>,
+  checkedIn: boolean,
+  targetDate: string = getTodayDateStr(),
+): string[] => {
+  const dates = new Set(Array.isArray(entry.checkInDates) ? entry.checkInDates : []);
+  if (checkedIn) dates.add(targetDate);
+  else dates.delete(targetDate);
+  return [...dates].sort();
+};

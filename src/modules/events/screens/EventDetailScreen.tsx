@@ -112,6 +112,7 @@ import {
   entryHasFinishedMatchOnDate,
   isEntryCheckedInToday,
   getTodayDateStr,
+  updateEntryCheckInDates,
 } from '../services/eventRegistrationPeriod';
 import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8Event } from '../services/eventTypeHelpers';
 import { isSimplifiedRegistrationEvent, isSimplifiedEntry } from '../types';
@@ -846,7 +847,7 @@ export const EventDetailScreen: React.FC<Props> = ({
         ...currentUserEntry,
         checkedIn: nextChecked,
         checkInDate: nextChecked ? todayStr : undefined,
-        checkInDates: [],
+        checkInDates: updateEntryCheckInDates(currentUserEntry, nextChecked, todayStr),
       };
 
       const db = getDb();
