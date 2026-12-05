@@ -85,6 +85,7 @@ export const getCommunicationCategory = (comm: Communication): CommunicationCate
     nType === 'registration_confirmed' ||
     nType === 'new_category' ||
     nType === 'registration_deleted' ||
+    nType === 'category_registration_replaced' ||
     Boolean(comm.categoryId) ||
     Boolean(comm.eventPin && !title.includes('remoção')) ||
     title.includes('inscrição') ||

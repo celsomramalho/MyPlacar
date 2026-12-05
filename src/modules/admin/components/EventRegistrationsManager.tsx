@@ -1658,8 +1658,15 @@ export const EventRegistrationsManager: React.FC<Props> = ({
                           const db = getDb();
                           if (db && event.pin) {
                             try {
-                              const { updateEventEntry } = await import('@infra/firebase/events');
-                              await updateEventEntry(db, event.pin, entry.email, { gender: nextGender });
+                              const { saveAdminEventEntry, updateEventEntry } = await import('@infra/firebase/events');
+                              try {
+                                await updateEventEntry(db, event.pin, entry.email, { gender: nextGender });
+                              } catch (entryErr: unknown) {
+                                const firebaseErr = entryErr as { code?: string; message?: string };
+                                const isPermissionError = firebaseErr?.code === 'permission-denied' || firebaseErr?.message?.includes('Missing or insufficient permissions');
+                                if (!isPermissionError || !adminEmail) throw entryErr;
+                                await saveAdminEventEntry(db, event.pin, { ...entry, gender: nextGender } as any, adminEmail);
+                              }
                               await updateUserProfileFields(db, entry.email, { gender: nextGender });
                             } catch (err) {
                               console.error('Erro ao alternar gênero:', err);

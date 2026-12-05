@@ -20,6 +20,7 @@ import {
 } from '@modules/events/domain/brackets';
 import { updateSuper8DuplasProgression } from '@modules/events/services/matchProgression';
 import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8Event, isSuper8DuplasEvent } from '@modules/events/services/eventTypeHelpers';
+import { eventNotificationService } from '@modules/events/services/eventNotificationService';
 import type { FirebaseAdminSportIcon } from '@infra/firebase/adminIcons';
 import { getDb, getAuthInstance } from '@infra/firebase';
 import { updateUserProfileFields } from '@infra/firebase/users';
@@ -888,6 +889,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
     const nextEntries = entries.map((entry) => sameIdentity(entry, outgoing) ? outgoingEntry : sameIdentity(entry, existingIncoming) ? incomingEntry : entry);
     if (!existingIncoming) nextEntries.push(incomingEntry);
 
+    let noticeSummary = '';
     try {
       await saveAdminCategoryReplacement(
         db as Firestore,
@@ -913,12 +915,27 @@ export const EventCategoriesManager: React.FC<Props> = ({
           paymentStatus: outgoingEntry.paymentStatus,
         }).catch(() => {}),
       ]);
+      noticeSummary = await eventNotificationService.notifyCategoryReplacement(
+        db as Firestore,
+        event,
+        category,
+        outgoing,
+        outgoingEntry,
+        incomingEntry,
+        record.id,
+        Boolean(existingIncoming),
+      );
     } catch (error) {
       throw error;
     }
 
     onUpdateEvent({ ...event, entries: nextEntries, pairs: updatedPairs, matches: updatedMatches, categoryReplacements });
-    setModalConfig({ title: 'Substituição concluída', message: (outgoing.name || outgoing.nickname) + ' saiu de ' + category.name + ' e ' + (incomingEntry.name || incomingEntry.nickname) + ' assumiu a vaga. Partidas concluídas foram preservadas.', variant: 'success', onConfirm: () => setModalConfig(null) });
+    setModalConfig({
+      title: 'Substituição concluída',
+      message: `${noticeSummary}\n\nPartidas concluídas foram preservadas.`,
+      variant: 'success',
+      onConfirm: () => setModalConfig(null),
+    });
   };
 
   const handleDeleteEntry = (targetPin: string) => {

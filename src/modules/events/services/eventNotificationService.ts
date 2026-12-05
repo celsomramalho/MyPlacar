@@ -1,6 +1,48 @@
 import { addDoc, collection, getDocs, query, where, type Firestore } from 'firebase/firestore';
 import { formatRegistrationId, type EventCategory, type PaymentItem, type TournamentEntry, type TournamentEvent } from '../types';
 
+export const buildCategoryReplacementNoticeContent = (
+  event: TournamentEvent,
+  category: EventCategory,
+  outgoing: TournamentEntry,
+  outgoingUpdated: TournamentEntry,
+  incomingUpdated: TournamentEntry,
+  hadExistingIncoming: boolean,
+): string => {
+  const formatAthleteLabel = (entry: TournamentEntry) => {
+    const displayName = entry.name || entry.nickname || entry.email;
+    return entry.pin ? `${displayName} (PIN ${entry.pin})` : displayName;
+  };
+  const sumPaid = (entry: TournamentEntry) => {
+    const paymentsSum = (entry.payments || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    return paymentsSum > 0 ? paymentsSum : Number(entry.paidAmount) || 0;
+  };
+
+  const categoryLabel = category.abbreviation ? `${category.name} (${category.abbreviation})` : category.name;
+  const outgoingName = outgoing.name || outgoing.nickname || outgoing.email;
+  const incomingName = incomingUpdated.name || incomingUpdated.nickname || incomingUpdated.email;
+  const outgoingPaid = sumPaid(outgoingUpdated);
+  const incomingPaid = sumPaid(incomingUpdated);
+  const incomingDue = incomingUpdated.dueAmount ?? 0;
+
+  const isOutgoingCancelled = outgoingUpdated.paymentStatus === 'Cancelado' || outgoingUpdated.disabled === true;
+  const outgoingPaymentText = isOutgoingCancelled
+    ? `inscrição marcada como Cancelada${outgoingPaid > 0 ? ` (pagamento registrado de R$ ${outgoingPaid.toFixed(2)} mantido no histórico, sem transferência)` : ' (sem transferência automática de pagamentos)'}.`
+    : `mantido(a) nas demais categorias com valor devido recalculado para R$ ${(outgoingUpdated.dueAmount ?? 0).toFixed(2)} e status ${outgoingUpdated.paymentStatus || 'Pendente'} (pagamentos mantidos na inscrição, sem transferência).`;
+
+  const incomingPaymentText = hadExistingIncoming
+    ? `categoria adicionada à inscrição existente; valor devido atualizado para R$ ${incomingDue.toFixed(2)} e status ${incomingUpdated.paymentStatus || 'Pendente'}${incomingPaid > 0 ? ` (já pago: R$ ${incomingPaid.toFixed(2)})` : ''}.`
+    : `nova inscrição com valor devido de R$ ${incomingDue.toFixed(2)}${incomingDue === 0 ? ' (categoria gratuita)' : ''} e status ${incomingUpdated.paymentStatus || 'Pendente'}, sem aproveitamento automático de pagamentos de quem saiu.`;
+
+  return [
+    `Substituição na categoria ${categoryLabel}${event.name ? ` — ${event.name}` : ''}:`,
+    `• Saiu: ${formatAthleteLabel(outgoing)}`,
+    `• Entrou: ${formatAthleteLabel(incomingUpdated)}`,
+    `• Pagamento (${outgoingName}): ${outgoingPaymentText}`,
+    `• Pagamento (${incomingName}): ${incomingPaymentText}`,
+  ].join('\n');
+};
+
 export const eventNotificationService = {
   /** Cria avisos direcionados ao administrador principal e aos co-administradores do evento em um único registro. */
   notifyEventAdmins: async (
@@ -12,15 +54,22 @@ export const eventNotificationService = {
     metadata: Record<string, unknown> = {},
   ) => {
     try {
-      // Evita duplicação se o aviso recente já existe para o mesmo evento e item (paymentId ou registrationId)
+      const { extraTargetPins, extraTargetEmails, ...restMetadata } = metadata;
+      // Evita duplicação se o aviso recente já existe para o mesmo evento e item (replacementId, paymentId ou registrationId)
       if (event.pin && notificationType) {
-        const idKey = metadata.paymentId ? 'paymentId' : metadata.registrationId ? 'registrationId' : null;
-        if (idKey && metadata[idKey]) {
+        const idKey = restMetadata.replacementId
+          ? 'replacementId'
+          : restMetadata.paymentId
+            ? 'paymentId'
+            : restMetadata.registrationId
+              ? 'registrationId'
+              : null;
+        if (idKey && restMetadata[idKey]) {
           const dupQuery = query(
             collection(db, 'communications'),
             where('eventPin', '==', event.pin),
             where('notificationType', '==', notificationType),
-            where(idKey, '==', metadata[idKey]),
+            where(idKey, '==', restMetadata[idKey]),
           );
           const dupSnap = await getDocs(dupQuery);
           if (!dupSnap.empty) {
@@ -39,9 +88,18 @@ export const eventNotificationService = {
         .map((snapshot) => ({ id: snapshot.id, ...(snapshot.data() as Record<string, unknown>) }))
         .filter((user) => coAdminPins.includes(String(user['pin'] || '').trim().toUpperCase()));
 
-      const coAdminEmails = Array.from(new Set([
+      const extraPins = Array.isArray(extraTargetPins)
+        ? extraTargetPins.map((pin) => String(pin || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const extraEmails = Array.isArray(extraTargetEmails)
+        ? extraTargetEmails.map((email) => String(email || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+
+      const targetUserPins = Array.from(new Set([...coAdminPins, ...extraPins]));
+      const targetUserEmails = Array.from(new Set([
         event.organizerEmail ? event.organizerEmail.trim().toLowerCase() : '',
-        ...coAdmins.map((user) => String(user['email'] || '').trim().toLowerCase())
+        ...coAdmins.map((user) => String(user['email'] || '').trim().toLowerCase()),
+        ...extraEmails,
       ].filter(Boolean)));
 
       await addDoc(collection(db, 'communications'), {
@@ -54,13 +112,13 @@ export const eventNotificationService = {
         targetUserId: 'admin',
         targetUserEmail: 'celsomramalho@gmail.com',
         targetUserPin: '',
-        targetUserPins: coAdminPins,
-        targetUserEmails: coAdminEmails,
+        targetUserPins,
+        targetUserEmails,
         isPinned: false,
         readBy: [],
         eventPin: event.pin,
         notificationType,
-        ...metadata,
+        ...restMetadata,
       });
     } catch (err) {
       console.warn(`Erro ao criar aviso ${notificationType} para administradores do evento:`, err);
@@ -361,5 +419,54 @@ export const eventNotificationService = {
     } catch (err) {
       console.warn('Erro ao criar aviso de exclusão de inscrição:', err);
     }
+  },
+
+  /**
+   * Cria aviso completo de substituição de atleta na categoria para administradores
+   * e atletas envolvidos, detalhando categoria, quem saiu, quem entrou e os pagamentos.
+   */
+  notifyCategoryReplacement: async (
+    db: Firestore,
+    event: TournamentEvent,
+    category: EventCategory,
+    outgoing: TournamentEntry,
+    outgoingUpdated: TournamentEntry,
+    incomingUpdated: TournamentEntry,
+    replacementId: string,
+    hadExistingIncoming: boolean,
+  ): Promise<string> => {
+    const content = buildCategoryReplacementNoticeContent(
+      event,
+      category,
+      outgoing,
+      outgoingUpdated,
+      incomingUpdated,
+      hadExistingIncoming,
+    );
+    const isRealPin = (pin?: string) => Boolean(pin && !pin.trim().toUpperCase().startsWith('TEMP'));
+    const isRealEmail = (email?: string) => Boolean(email && !email.trim().toLowerCase().includes('@simplificada.local'));
+    const includeAthletes = event.registrationType !== 'Simplificada';
+    const extraTargetPins = includeAthletes
+      ? [outgoingUpdated.pin, incomingUpdated.pin].filter(isRealPin)
+      : [];
+    const extraTargetEmails = includeAthletes
+      ? [outgoingUpdated.email, incomingUpdated.email].filter(isRealEmail)
+      : [];
+
+    await eventNotificationService.notifyEventAdmins(
+      db,
+      event,
+      'Substituição de Atleta na Categoria',
+      content,
+      'category_registration_replaced',
+      {
+        categoryId: category.id,
+        replacementId,
+        registrationId: incomingUpdated.registrationId || null,
+        extraTargetPins,
+        extraTargetEmails,
+      },
+    );
+    return content;
   },
 };

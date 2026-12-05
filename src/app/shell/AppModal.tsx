@@ -18,7 +18,7 @@ export const AppModal: React.FC<AppModalProps> = ({ modalConfig }) => {
       <div className={`bg-white rounded-[2.5rem] p-8 w-full max-xs shadow-2xl animate-in zoom-in duration-300 space-y-6 flex flex-col items-center ${pulseAlertClasses}`}>
         {modalConfig.icon && <div className={`mb-2 ${iconPulseClasses}`}>{modalConfig.icon}</div>}
         <h3 className="text-2xl font-black mb-4 text-center">{modalConfig.title}</h3>
-        <p className="text-black font-black mb-6 leading-tight text-center">{modalConfig.message}</p>
+        <p className="text-black font-black mb-6 leading-tight text-center whitespace-pre-line">{modalConfig.message}</p>
         <div className="flex gap-3 w-full">
           {modalConfig.onCancel && (
             <button

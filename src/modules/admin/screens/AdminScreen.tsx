@@ -3,7 +3,7 @@ import { Upload, Loader2, Sparkles, Plus, Trash2, ChevronDown, Save, Edit2, Data
 import { getAuthInstance, getDb } from '@infra/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { deleteAdminEvent, fetchAdminEvents, saveAdminEvent } from '@infra/firebase/adminEvents';
-import { saveJudgeEventQueue, updateEventEntry } from '@infra/firebase/events';
+import { saveAdminEventEntry, saveJudgeEventQueue, updateEventEntry } from '@infra/firebase/events';
 import {
   fetchAdminIconCatalog,
   type FirebaseAdminCategoryIcon,
@@ -875,13 +875,20 @@ export const AdminScreen: React.FC<Props> = ({ onBack, onNavigateToTab, onOpenRu
         );
       });
 
-      await Promise.all(changedPaymentEntries.map((entry) => {
+      await Promise.all(changedPaymentEntries.map(async (entry) => {
         if (!entry.email) throw new Error(`A inscrição ${entry.registrationId || entry.pin} não tem e-mail para localizar o cadastro no Firebase.`);
-        return updateEventEntry(db, updatedEvent.pin, entry.email, {
-          paymentStatus: entry.paymentStatus,
-          payments: entry.payments,
-          paidAmount: entry.paidAmount,
-        });
+        try {
+          await updateEventEntry(db, updatedEvent.pin, entry.email, {
+            paymentStatus: entry.paymentStatus,
+            payments: entry.payments,
+            paidAmount: entry.paidAmount,
+          });
+        } catch (err: unknown) {
+          const firebaseErr = err as { code?: string; message?: string };
+          const isPermissionError = firebaseErr?.code === 'permission-denied' || firebaseErr?.message?.includes('Missing or insufficient permissions');
+          if (!isPermissionError || !userProfile?.email) throw err;
+          await saveAdminEventEntry(db, updatedEvent.pin, entry as any, userProfile.email);
+        }
       }));
 
       await saveAdminEvent(db, updatedEvent, userProfile?.email, userProfile?.pin);

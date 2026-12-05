@@ -41,6 +41,7 @@ import {
   getTodayDateStr,
 } from '../../src/modules/events/services/eventRegistrationPeriod';
 import { isPreDefinedTeamDraw, requiresPartnerDetails } from '../../src/modules/events/domain/registration/engine/partnerRequirements';
+import { buildCategoryReplacementNoticeContent } from '../../src/modules/events/services/eventNotificationService';
 
 // ─── Helpers de Teste ────────────────────────────────────────────────────────
 
@@ -666,5 +667,29 @@ describe('R-T26 a R-T30 – Verificação de Vagas por Gênero', () => {
     // Com email do atleta: detecta que já está no grupo Masculino → sem vagas
     const comAtleta = hasAvailableVacanciesForAthlete(event, 'M', entries, 'atleta@teste.com', 'ATPIN');
     expect(comAtleta.hasVacancies).toBe(false);
+  });
+
+  it('R-T32: buildCategoryReplacementNoticeContent detalha categoria, saída, entrada e tratamento de pagamentos', () => {
+    const category = makeCategory({ id: 'sup8f', name: 'Super 8 feminina D', abbreviation: 'Sup8F_D' });
+    const event = makeEventWithCategories([category], { name: 'Copa Beach' });
+    const outgoing = makeEntry({ email: 'maria@teste.com', name: 'Maria Silva', pin: 'MAR1', gender: 'F', categoryIds: ['sup8f'], paidAmount: 100, paymentStatus: 'Pago' });
+    const outgoingCancelled = makeEntry({ ...outgoing, paymentStatus: 'Cancelado' });
+    const incomingNew = makeEntry({ email: 'andrea@teste.com', name: 'Andréa Sayols', pin: '4TXH5', gender: 'F', categoryIds: ['sup8f'], dueAmount: 100, paymentStatus: 'Pendente' });
+
+    const singleCatNotice = buildCategoryReplacementNoticeContent(event, category, outgoing, outgoingCancelled, incomingNew, false);
+    expect(singleCatNotice).toContain('Super 8 feminina D (Sup8F_D)');
+    expect(singleCatNotice).toContain('Maria Silva (PIN MAR1)');
+    expect(singleCatNotice).toContain('Andréa Sayols (PIN 4TXH5)');
+    expect(singleCatNotice).toContain('Cancelada');
+    expect(singleCatNotice).toContain('R$ 100.00');
+    expect(singleCatNotice).toContain('sem transferência');
+
+    const outgoingMultiCat = makeEntry({ ...outgoing, categoryIds: ['sup8c'], dueAmount: 80, paymentStatus: 'Pago' });
+    const incomingExisting = makeEntry({ ...incomingNew, dueAmount: 150, paidAmount: 80, paymentStatus: 'Aguardando Confirmação' });
+    const multiCatNotice = buildCategoryReplacementNoticeContent(event, category, outgoing, outgoingMultiCat, incomingExisting, true);
+    expect(multiCatNotice).toContain('demais categorias');
+    expect(multiCatNotice).toContain('R$ 80.00');
+    expect(multiCatNotice).toContain('Aguardando Confirmação');
+    expect(multiCatNotice).toContain('R$ 150.00');
   });
 });
