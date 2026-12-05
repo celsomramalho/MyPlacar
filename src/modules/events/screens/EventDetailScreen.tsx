@@ -82,6 +82,11 @@ import {
   getMatchPair,
 } from '../components/registration/ParticipantMatchHistory';
 import { useEventPermissions } from '../domain/access/useEventPermissions';
+import {
+  getDefaultCategoryClassificationView,
+  getVisibleEventCategories,
+  resolveActiveEventCategory,
+} from '../domain/access/categoryVisibility';
 import { useEventRealtime } from '../domain/realtime/useEventRealtime';
 import { resolveMatchRules } from '../domain/rules/eventMatchRules';
 import { trackSponsorInstagramClick } from '../services/sponsorAnalytics';
@@ -115,7 +120,7 @@ import {
   getTodayDateStr,
   updateEntryCheckInDates,
 } from '../services/eventRegistrationPeriod';
-import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8Event } from '../services/eventTypeHelpers';
+import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8DuplasEvent, isSuper8Event } from '../services/eventTypeHelpers';
 import { isSimplifiedRegistrationEvent, isSimplifiedEntry } from '../types';
 import { openPdfOrUrl } from '../services/openRegulationPdf';
 import { createRegistrationCancellationRequest, getRegistrationCancellationRefundPercent, hasRegistrationReceiptAttachment } from '../services/registrationCancellation';
@@ -323,32 +328,10 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   const isRanking = isRankingEvent(event);
   const isSuper8 = isSuper8Event(event);
-  const isChaveEvent = !isRanking && !isSuper8;
+  const isSuper8Duplas = isSuper8DuplasEvent(event);
+  const isChaveEvent = !isRanking && !isSuper8 && !isSuper8Duplas;
   const teamFormationMode = resolveTeamFormationMode(event);
   const canFormTeamDuringEvent = teamFormationMode === 'event' || teamFormationMode === 'registration_and_event';
-
-  // 1. Formar time a partir de 2 inscritos na aba Inscritos:
-  // Só é permitido se a opção "Usuário forma time" estiver habilitada no evento (e não for Super 8)
-  const canFormTeamFromEntries =
-    !isReadOnly &&
-    canFormTeamDuringEvent &&
-    !isSuper8 &&
-    (canManageEvent || hasActiveRegistration);
-
-  // 2. Lançar/Formar partida a partir de 2 times na aba Times:
-  // Só é permitido em RANKING e se a opção "Usuário lança placar" (lançar partidas) estiver habilitada
-  const canFormMatchFromTeams =
-    isRanking &&
-    !isReadOnly &&
-    event.allowUserScoreEntry === true &&
-    (canManageEvent || hasActiveRegistration);
-
-  // 3. Trocar chave do time:
-  const canChangeTeamBracket =
-    !isReadOnly &&
-    canFormTeamDuringEvent &&
-    !isSuper8 &&
-    (canManageEvent || hasActiveRegistration);
 
   const [watchReturnTarget] = useState(() => {
     try {
@@ -369,9 +352,13 @@ export const EventDetailScreen: React.FC<Props> = ({
   const [expandedRankingEntryKey, setExpandedRankingEntryKey] = useState<string | null>(null);
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(new Set());
   const [userSelectedCategoryId, setUserSelectedCategoryId] = useState<string | null>(watchReturnTarget?.categoryId || null);
-  const [userCategoryView, setUserCategoryView] = useState<'entries' | 'teams' | 'matches'>(
-    watchReturnTarget ? 'matches' : isChaveEvent ? 'teams' : 'entries'
-  );
+  const hasManualCategoryViewRef = useRef(Boolean(watchReturnTarget));
+  const [userCategoryView, setUserCategoryView] = useState<'entries' | 'teams' | 'matches'>(() => {
+    if (watchReturnTarget) return 'matches';
+    const initialCategories = getVisibleEventCategories(initialEvent);
+    const initialCategory = resolveActiveEventCategory(initialCategories, new Set());
+    return getDefaultCategoryClassificationView(initialEvent, initialCategory);
+  });
   const [isFinishedMatchesOpen, setIsFinishedMatchesOpen] = useState(true);
   const [showMyRegistrationModal, setShowMyRegistrationModal] = useState(false);
   const [isTechnicalTieDrawModalOpen, setIsTechnicalTieDrawModalOpen] = useState(false);
@@ -939,21 +926,16 @@ export const EventDetailScreen: React.FC<Props> = ({
     const userPin = userProfile.pin.toLowerCase().trim();
     const myEntry = entries.find(
       (e) =>
-        (e.email && e.email.toLowerCase().trim() === userEmail) ||
-        (e.pin && e.pin.toLowerCase().trim() === userPin)
+        (userEmail && e.email && e.email.toLowerCase().trim() === userEmail) ||
+        (userPin && e.pin && e.pin.toLowerCase().trim() === userPin)
     );
     return new Set(myEntry?.categoryIds || []);
   }, [entries, userProfile.email, userProfile.pin]);
 
-  const userCategories = useMemo(() => {
-    const all = event.categories || [];
-    if (canManageEvent || isHelper || isJudge || isRanking) {
-      return [...all].sort((a, b) => a.priority - b.priority);
-    }
-    return all
-      .filter((c) => userCategoryIds.has(c.id))
-      .sort((a, b) => a.priority - b.priority);
-  }, [event.categories, canManageEvent, isHelper, isJudge, isRanking, userCategoryIds]);
+  const userCategories = useMemo(
+    () => getVisibleEventCategories(event),
+    [event]
+  );
 
   // Fila de espera global
   const orderedQueue = useMemo(() => {
@@ -965,13 +947,44 @@ export const EventDetailScreen: React.FC<Props> = ({
   }, [event]);
 
   // Categoria ativa selecionada
-  const activeCategory = useMemo(() => {
-    if (userSelectedCategoryId) {
-      const found = (event.categories || []).find((c) => c.id === userSelectedCategoryId);
-      if (found) return found;
-    }
-    return userCategories[0] || event.categories?.[0] || null;
-  }, [event.categories, userCategories, userSelectedCategoryId]);
+  const activeCategory = useMemo(
+    () => resolveActiveEventCategory(userCategories, userCategoryIds, userSelectedCategoryId),
+    [userCategories, userCategoryIds, userSelectedCategoryId]
+  );
+
+  React.useEffect(() => {
+    if (hasManualCategoryViewRef.current || !activeCategory) return;
+    setUserCategoryView(getDefaultCategoryClassificationView(event, activeCategory));
+  }, [activeCategory, event]);
+
+  const hasActiveCategoryParticipation = Boolean(
+    hasActiveRegistration && activeCategory && userCategoryIds.has(activeCategory.id)
+  );
+
+  // 1. Formar time a partir de 2 inscritos na aba Inscritos:
+  // Só é permitido se a opção "Usuário forma time" estiver habilitada no evento (e não for Super 8)
+  const canFormTeamFromEntries =
+    !isReadOnly &&
+    canFormTeamDuringEvent &&
+    !isSuper8 &&
+    !isSuper8Duplas &&
+    (canManageEvent || hasActiveCategoryParticipation);
+
+  // 2. Lançar/Formar partida a partir de 2 times na aba Times:
+  // Só é permitido em RANKING e se a opção "Usuário lança placar" (lançar partidas) estiver habilitada
+  const canFormMatchFromTeams =
+    isRanking &&
+    !isReadOnly &&
+    event.allowUserScoreEntry === true &&
+    (canManageEvent || hasActiveCategoryParticipation);
+
+  // 3. Trocar chave do time:
+  const canChangeTeamBracket =
+    !isReadOnly &&
+    canFormTeamDuringEvent &&
+    !isSuper8 &&
+    !isSuper8Duplas &&
+    (canManageEvent || hasActiveCategoryParticipation);
 
   // Dados filtrados pela categoria ativa
   const categoryPairs = useMemo(
@@ -1879,6 +1892,7 @@ export const EventDetailScreen: React.FC<Props> = ({
         )
       : [];
 
+    const standingsTotalSets = Number(event.setsCount || event.config?.sets || 1);
     let teamStandings: ReturnType<typeof calculateBracketStandings> = [];
     if (categoryPairs.length > 0) {
       const b1Pairs = categoryPairs.filter((p) => (p.bracket ?? 1) === 1);
@@ -1887,8 +1901,8 @@ export const EventDetailScreen: React.FC<Props> = ({
       const b2Matches = categoryMatches.filter((m) => m.phase === 'chave2' || m.phase === 'chave 2');
 
       if (b1Matches.length > 0 || b2Matches.length > 0) {
-        const s1 = calculateBracketStandings(b1Pairs, b1Matches);
-        const s2 = calculateBracketStandings(b2Pairs, b2Matches);
+        const s1 = calculateBracketStandings(b1Pairs, b1Matches, standingsTotalSets);
+        const s2 = calculateBracketStandings(b2Pairs, b2Matches, standingsTotalSets);
         teamStandings = [...s1, ...s2];
       } else {
         const relevantMatches = categoryMatches.filter(
@@ -1896,7 +1910,8 @@ export const EventDetailScreen: React.FC<Props> = ({
         );
         teamStandings = calculateBracketStandings(
           categoryPairs,
-          relevantMatches.length > 0 ? relevantMatches : categoryMatches
+          relevantMatches.length > 0 ? relevantMatches : categoryMatches,
+          standingsTotalSets
         );
       }
     }
@@ -1912,6 +1927,8 @@ export const EventDetailScreen: React.FC<Props> = ({
     categoryMatches,
     isRanking,
     categoryPairs,
+    event.setsCount,
+    event.config?.sets,
     event.technicalTieBreak,
     event.technicalTieDrawWinners,
   ]);
@@ -2274,12 +2291,16 @@ export const EventDetailScreen: React.FC<Props> = ({
   const canSubmitSelectedTeam = selectedEntries.size === 2 && canFormTeamFromEntries;
 
   const allCatFinished = categoryMatches.length > 0 && categoryMatches.every((m) => m.status === 'finished');
+  const b1CatMatches = categoryMatches.filter((m) => m.phase === 'chave1' || m.phase === 'chave 1');
+  const b2CatMatches = categoryMatches.filter((m) => m.phase === 'chave2' || m.phase === 'chave 2');
+  const b1CatFinished = b1CatMatches.length > 0 && b1CatMatches.every((m) => m.status === 'finished');
+  const b2CatFinished = b2CatMatches.length > 0 && b2CatMatches.every((m) => m.status === 'finished');
   const finalMatch = categoryMatches.find((m) => m.phase === 'final');
   const thirdMatch = categoryMatches.find((m) => m.phase === '3lugar');
   const isCurrentPlayerCancelled = Boolean(
     currentUserEntry?.disabled || currentUserEntry?.paymentStatus === 'Cancelado'
   );
-  const lockParticipantMatchControls = isChaveEvent || isSuper8 || (!canManageEvent && isCurrentPlayerCancelled);
+  const lockParticipantMatchControls = isChaveEvent || isSuper8 || isSuper8Duplas || (!canManageEvent && isCurrentPlayerCancelled);
   const raffle = event.raffle;
   const rafflePrizeById = new Map((raffle?.prizes || []).map((prize) => [prize.id, prize]));
   const completedRaffleDraws = (raffle?.draws || []).filter((draw) => {
@@ -2887,6 +2908,10 @@ export const EventDetailScreen: React.FC<Props> = ({
                           setUserSelectedCategoryId(cat.id);
                           setSelectedEntries(new Set());
                           setSelectedPairs(new Set());
+                          if (userCategoryView !== 'matches') {
+                            hasManualCategoryViewRef.current = false;
+                            setUserCategoryView(getDefaultCategoryClassificationView(event, cat));
+                          }
                         }}
                         className={`min-w-0 min-h-11 px-3 py-2 rounded-xl text-xs leading-tight font-black transition-all cursor-pointer break-words ${
                           isSelected
@@ -2917,6 +2942,8 @@ export const EventDetailScreen: React.FC<Props> = ({
                             ? 'Classificação individual e estatísticas dos atletas.'
                             : userCategoryView === 'entries'
                             ? `${sortedCategoryEntries.length} ${sortedCategoryEntries.length === 1 ? 'inscrito' : 'inscritos'} nesta categoria.`
+                            : userCategoryView === 'teams' && isFixedTeamSuper8Category
+                            ? 'Super 8 com duplas fixas. Os times são inscritos com parceiro fixo e jogam todos contra todos.'
                             : userCategoryView === 'teams'
                             ? `${categoryPairs.length} ${categoryPairs.length === 1 ? 'time formado' : 'times formados'} nesta categoria.`
                             : `${categoryMatches.length} ${categoryMatches.length === 1 ? 'partida configurada' : 'partidas configuradas'} nesta categoria.`}
@@ -3014,7 +3041,10 @@ export const EventDetailScreen: React.FC<Props> = ({
                         <button
                           id="event-detail-subtab-entries"
                           type="button"
-                          onClick={() => setUserCategoryView('entries')}
+                          onClick={() => {
+                            hasManualCategoryViewRef.current = true;
+                            setUserCategoryView('entries');
+                          }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
                             userCategoryView === 'entries'
                               ? 'bg-white text-slate-900 shadow-xs'
@@ -3026,7 +3056,10 @@ export const EventDetailScreen: React.FC<Props> = ({
                         <button
                           id="event-detail-subtab-teams"
                           type="button"
-                          onClick={() => setUserCategoryView('teams')}
+                          onClick={() => {
+                            hasManualCategoryViewRef.current = true;
+                            setUserCategoryView('teams');
+                          }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
                             userCategoryView === 'teams'
                               ? 'bg-white text-slate-900 shadow-xs'
@@ -3038,7 +3071,10 @@ export const EventDetailScreen: React.FC<Props> = ({
                         <button
                           id="event-detail-subtab-matches"
                           type="button"
-                          onClick={() => setUserCategoryView('matches')}
+                          onClick={() => {
+                            hasManualCategoryViewRef.current = true;
+                            setUserCategoryView('matches');
+                          }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
                             userCategoryView === 'matches'
                               ? 'bg-white text-slate-900 shadow-xs'
@@ -3209,7 +3245,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                         {isIndividualRanking && (
                           <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-slate-50 border border-slate-100 rounded-2xl">
                             <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200/60 px-2.5 py-1 rounded-lg">
-                              Classificação {isRanking ? 'Ranking' : 'Super 8'}
+                              Classificação {isRanking ? 'Ranking' : isSuper8Duplas ? 'Super 8 Duplas' : 'Super 8'}
                             </span>
                           </div>
                         )}
@@ -3290,7 +3326,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                                 standing={standing}
                                 isIndividualRanking={isIndividualRanking}
                                 isRanking={isRanking}
-                                isSuper8={isSuper8 && isIndividualRanking}
+                                isSuper8={(isSuper8 || isSuper8Duplas) && isIndividualRanking}
                                 isSelected={selectedEntries.has(entry.email || entry.pin)}
                                 isExpanded={expandedRankingEntryKey === standingKey}
                                 canSelect={canAthleteSelectEntry}
@@ -3378,12 +3414,16 @@ export const EventDetailScreen: React.FC<Props> = ({
                         ) : (
                           visibleCategoryPairs.map((pair, idx) => {
                             const standing = teamStandingsMap.get(pair.id);
+                            const isPairChaveFinished = (b1CatMatches.length > 0 || b2CatMatches.length > 0)
+                              ? ((pair.bracket ?? 1) === 2 ? b2CatFinished : b1CatFinished)
+                              : allCatFinished;
                             return (
                               <TeamCard
                                 key={pair.id}
                                 pair={pair}
                                 category={activeCategory}
                                 standing={standing}
+                                isChaveFinished={isPairChaveFinished}
                                 hasCategoryMatches={categoryMatches.length > 0}
                                 categoryMatches={categoryMatches}
                                 pairsById={pairsById}
@@ -3451,6 +3491,8 @@ export const EventDetailScreen: React.FC<Props> = ({
                               );
                               const isTotalGamesSet = sportId === 'beach-tennis' && rules.gamesPerSet === 7;
 
+                              const canAthleteScoreInActiveCategory = canManageEvent || isJudge || isHelper || hasActiveCategoryParticipation;
+
                               return (
                                 <MatchCard
                                   key={match.id}
@@ -3481,7 +3523,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                                   estimatedWaitMinutes={isWaitingForCourt ? orderedQueue.find((item) => item.match.id === match.id)?.estimatedWaitMinutes : undefined}
                                   scoreSaveStatus={matchScoreSaveStatusById[match.id] || 'saved'}
                                   canSubmitScore={
-                                    lockParticipantMatchControls
+                                    lockParticipantMatchControls || !canAthleteScoreInActiveCategory
                                       ? false
                                       : event.allowUserScoreEntry === true
                                       ? canSubmitScore

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'myplacar-build-mxa57sae';
+const CACHE_NAME = 'myplacar-build-mxao4o0o';
 const OFFLINE_ASSETS = %%OFFLINE_ASSETS%%;
 
 const PRECACHE_URLS = [
