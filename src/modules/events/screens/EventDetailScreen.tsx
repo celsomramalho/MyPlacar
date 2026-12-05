@@ -87,6 +87,7 @@ import {
   getVisibleEventCategories,
   resolveActiveEventCategory,
 } from '../domain/access/categoryVisibility';
+import { canAccessSuper8PredictiveEngine } from '../domain/access/predictiveEngineAccess';
 import { useEventRealtime } from '../domain/realtime/useEventRealtime';
 import { resolveMatchRules } from '../domain/rules/eventMatchRules';
 import { trackSponsorInstagramClick } from '../services/sponsorAnalytics';
@@ -313,7 +314,6 @@ export const EventDetailScreen: React.FC<Props> = ({
   // Permissões e papéis unificados
   const permissions = useEventPermissions(event, userProfile, entries);
   const {
-    isPrimaryAdmin,
     isReadOnly,
     canManageEvent,
     canSubmitScore,
@@ -1981,15 +1981,20 @@ export const EventDetailScreen: React.FC<Props> = ({
     }),
     [isRanking, event.technicalTieBreak, currentCategoryDrawWinners]
   );
+  const canAccessPredictiveEngine = canAccessSuper8PredictiveEngine({
+    userEmail: userProfile.email,
+    planType: userProfile.planType,
+    hasCategoryParticipation,
+  });
   const canViewSuper8Predictions = Boolean(
-    (isPrimaryAdmin || (userProfile.planType === 'premium' && hasCategoryParticipation)) &&
+    canAccessPredictiveEngine &&
     isSuper8 &&
     isIndividualRanking &&
     activeCategory
   );
   const showSuper8PredictionPanel = canViewSuper8Predictions;
   const canViewSuper8FixedTeamPredictions = Boolean(
-    (isPrimaryAdmin || (userProfile.planType === 'premium' && hasCategoryParticipation)) &&
+    canAccessPredictiveEngine &&
     isFixedTeamSuper8Category
   );
   const showSuper8FixedTeamPredictionPanel = canViewSuper8FixedTeamPredictions;
