@@ -8,6 +8,8 @@ import {
   type TournamentEvent,
   type TournamentPair,
   type TournamentMatch,
+  type CategoryReplacementRecord,
+  type CategoryPartnerInfo,
 } from '@modules/events/types';
 import {
   pairsSharePlayer,
@@ -21,7 +23,10 @@ import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSu
 import type { FirebaseAdminSportIcon } from '@infra/firebase/adminIcons';
 import { getDb, getAuthInstance } from '@infra/firebase';
 import { updateUserProfileFields } from '@infra/firebase/users';
-import { updateEvent, saveEventEntry, deleteEventEntry, saveAdminEventCheckIn } from '@infra/firebase/events';
+import { updateEvent, saveEventEntry, deleteEventEntry, saveAdminEventCheckIn, reserveNextRegistrationId, saveAdminEventEntry, saveUserEventRegistration, deleteAdminEventEntry, saveAdminCategoryReplacement } from '@infra/firebase/events';
+import { calculateRegistrationPrice } from '@modules/events/domain/registration/engine/pricingEngine';
+import { requiresPartnerDetails } from '@modules/events/domain/registration/engine/partnerRequirements';
+import type { UserProfile } from '@modules/auth/types';
 import type { Firestore } from 'firebase/firestore';
 import { useUI } from '@modules/ui';
 import { entryHasFinishedMatchOnDate, getTodayDateStr, isEntryCheckedInToday, isTournamentPeriodActive, updateEntryCheckInDates } from '@modules/events/services/eventRegistrationPeriod';
@@ -743,6 +748,179 @@ export const EventCategoriesManager: React.FC<Props> = ({
     }
   };
 
+  const handleReplaceCategoryAthlete = async (outgoing: TournamentEntry, profile: UserProfile & { categoryPartners?: Record<string, CategoryPartnerInfo> }) => {
+    const category = selectedCategory;
+    if (!category || isReadOnly) throw new Error('Você não tem permissão para substituir atletas nesta categoria.');
+    const db = getDb();
+    if (!db || !event.pin) throw new Error('Não foi possível conectar ao banco de dados.');
+    const actorEmail = (adminEmail || getAuthInstance()?.currentUser?.email || '').toLowerCase().trim();
+    if (!actorEmail) throw new Error('Não foi possível identificar o responsável pela substituição.');
+
+    const sameIdentity = (left?: Partial<TournamentEntry>, right?: Partial<TournamentEntry>) => Boolean(left && right && (
+      (left.email && right.email && left.email.toLowerCase().trim() === right.email.toLowerCase().trim()) ||
+      (left.pin && right.pin && left.pin.toUpperCase().trim() === right.pin.toUpperCase().trim()) ||
+      (!left.email && !left.pin && !right.email && !right.pin && left.registrationId && right.registrationId && left.registrationId === right.registrationId)
+    ));
+    const categoryPairIds = new Set(categoryPairs.filter((pair) => sameIdentity(pair.p1, outgoing) || sameIdentity(pair.p2, outgoing)).map((pair) => pair.id));
+    const outgoingLive = matches.some((match) => {
+      if (match.categoryId !== category.id || match.status !== 'live' || !match.court?.trim()) return false;
+      const embedded = [match.pair1?.p1, match.pair1?.p2, match.pair2?.p1, match.pair2?.p2];
+      return embedded.some((member) => sameIdentity(member, outgoing)) || categoryPairIds.has(match.pair1Id || '') || categoryPairIds.has(match.pair2Id || '');
+    });
+    if (outgoingLive) throw new Error('Este atleta está em uma partida em andamento. Aguarde a partida terminar antes de substituí-lo.');
+
+    const existingIncoming = entries.find((entry) => sameIdentity(entry, profile as Partial<TournamentEntry>));
+    if (existingIncoming && (existingIncoming.disabled || existingIncoming.paymentStatus === 'Cancelado')) {
+      throw new Error('O substituto já tem uma inscrição desativada ou cancelada neste evento. Reative-a antes da substituição.');
+    }
+    if (existingIncoming && existingIncoming.categoryIds?.includes(category.id)) {
+      throw new Error('O substituto já está inscrito nesta categoria.');
+    }
+    if (profile.gender && outgoing.gender && profile.gender !== outgoing.gender) {
+      throw new Error('O substituto precisa ter o mesmo gênero do atleta que sai para manter a posição no time e nas partidas.');
+    }
+    const isPreformedDoubles = requiresPartnerDetails(event.teamDrawType, categories, [category.id]);
+    const incomingPartner = profile.categoryPartners?.[category.id] || existingIncoming?.categoryPartners?.[category.id];
+    if (isPreformedDoubles && !(incomingPartner?.name && incomingPartner.email && incomingPartner.phone)) {
+      throw new Error('Esta categoria exige informar o parceiro na inscrição. Cadastre primeiro o substituto com os dados do parceiro nesta categoria.');
+    }
+
+    const incomingEmail = String(existingIncoming?.email || profile.email || '').toLowerCase().trim();
+    if (!incomingEmail || !profile.pin || !profile.name) throw new Error('O cadastro do substituto precisa ter nome, PIN e e-mail.');
+    const now = Date.now();
+    const incomingCategoryIds = [...new Set([...(existingIncoming?.categoryIds || []), category.id])];
+    const incomingPricing = calculateRegistrationPrice(incomingCategoryIds, event);
+    const incomingDue = incomingPricing.dueAmount;
+    const incomingStatus = incomingPricing.isFree
+      ? 'Confirmado'
+      : ['Confirmado', 'Pago', 'Isento'].includes(existingIncoming?.paymentStatus || '') && incomingDue > (existingIncoming?.dueAmount || 0)
+        ? 'Aguardando Confirmação'
+        : existingIncoming?.paymentStatus || 'Pendente';
+    const incomingEntry: TournamentEntry = {
+      ...(existingIncoming || {} as TournamentEntry),
+      email: incomingEmail,
+      name: profile.name,
+      nickname: profile.nickname || profile.name,
+      pin: profile.pin.toUpperCase().trim(),
+      registrationId: existingIncoming?.registrationId || getNextRegistrationId(entries),
+      joinedAt: existingIncoming?.joinedAt || now,
+      gender: profile.gender || outgoing.gender || 'M',
+      phone: profile.phone || existingIncoming?.phone || '',
+      shirtSize: (profile as UserProfile & { shirtSize?: TournamentEntry['shirtSize'] }).shirtSize || existingIncoming?.shirtSize || 'M',
+      categoryIds: incomingCategoryIds,
+      dueAmount: incomingDue,
+      paymentStatus: incomingStatus,
+      payments: existingIncoming?.payments || [],
+      paidAmount: existingIncoming?.paidAmount,
+      ...((existingIncoming?.categoryPartners || profile.categoryPartners) ? { categoryPartners: { ...(existingIncoming?.categoryPartners || {}), ...(profile.categoryPartners || {}) } } : {}),
+      isSimplified: false,
+    };
+
+    const outgoingCategoryIds = (outgoing.categoryIds || []).filter((id) => id !== category.id);
+    const outgoingEntry: TournamentEntry = outgoingCategoryIds.length
+      ? {
+          ...outgoing,
+          categoryIds: outgoingCategoryIds,
+          dueAmount: calculateRegistrationPrice(outgoingCategoryIds, event).dueAmount,
+          categoryPartners: Object.fromEntries(Object.entries(outgoing.categoryPartners || {}).filter(([id]) => id !== category.id)),
+        }
+      : { ...outgoing, categoryIds: [category.id], paymentStatus: 'Cancelado' };
+
+    const replaceMember = (member?: TournamentEntry) => {
+      if (!member || !sameIdentity(member, outgoing)) return member;
+      return {
+        ...member,
+        email: incomingEntry.email,
+        name: incomingEntry.name,
+        nickname: incomingEntry.nickname,
+        pin: incomingEntry.pin,
+        registrationId: incomingEntry.registrationId,
+        gender: incomingEntry.gender,
+        phone: incomingEntry.phone,
+        categoryIds: incomingCategoryIds,
+        isSimplified: false,
+      };
+    };
+    const updatedPairs = pairs.map((pair) => {
+      if (pair.categoryId !== category.id || (!sameIdentity(pair.p1, outgoing) && !sameIdentity(pair.p2, outgoing))) return pair;
+      return { ...pair, p1: replaceMember(pair.p1)!, p2: replaceMember(pair.p2)! };
+    });
+    const originalPairsById = new Map(pairs.map((pair) => [pair.id, pair]));
+    const updatedPairsById = new Map(updatedPairs.map((pair) => [pair.id, pair]));
+    const affectedMatchIds: string[] = [];
+    const updatedMatches = matches.map((match) => {
+      const isWaitingForCourt = match.status === 'waiting' || (match.status === 'live' && !match.court?.trim());
+      if (match.categoryId !== category.id || !isWaitingForCourt) return match;
+      let changed = false;
+      const updateMatchPair = (pair: TournamentPair | undefined, pairId?: string) => {
+        const oldPair = pairId ? originalPairsById.get(pairId) : undefined;
+        const newPair = pairId ? updatedPairsById.get(pairId) : undefined;
+        if (oldPair && newPair && oldPair !== newPair) {
+          changed = true;
+          return newPair;
+        }
+        if (!pair) return pair;
+        const p1 = replaceMember(pair.p1);
+        const p2 = replaceMember(pair.p2);
+        if (p1 !== pair.p1 || p2 !== pair.p2) changed = true;
+        return p1 !== pair.p1 || p2 !== pair.p2 ? { ...pair, p1: p1!, p2: p2! } : pair;
+      };
+      const pair1 = updateMatchPair(match.pair1, match.pair1Id);
+      const pair2 = updateMatchPair(match.pair2, match.pair2Id);
+      if (!changed) return match;
+      affectedMatchIds.push(match.id);
+      return { ...match, pair1, pair2 };
+    });
+
+    const pairWithSubstitute = updatedPairs.find((pair) => pair.categoryId === category.id && (sameIdentity(pair.p1, incomingEntry) || sameIdentity(pair.p2, incomingEntry)));
+    const record: CategoryReplacementRecord = {
+      id: 'replacement_' + now + '_' + incomingEntry.registrationId,
+      categoryId: category.id,
+      categoryName: category.name,
+      outgoing: { registrationId: outgoing.registrationId, email: outgoing.email, pin: outgoing.pin, name: outgoing.name, nickname: outgoing.nickname },
+      incoming: { registrationId: incomingEntry.registrationId, email: incomingEntry.email, pin: incomingEntry.pin, name: incomingEntry.name, nickname: incomingEntry.nickname },
+      teamCode: pairWithSubstitute?.teamCode,
+      affectedMatchIds,
+      createdAt: now,
+      actorEmail,
+    };
+    const categoryReplacements = [...(event.categoryReplacements || []), record];
+    const nextEntries = entries.map((entry) => sameIdentity(entry, outgoing) ? outgoingEntry : sameIdentity(entry, existingIncoming) ? incomingEntry : entry);
+    if (!existingIncoming) nextEntries.push(incomingEntry);
+
+    try {
+      await saveAdminCategoryReplacement(
+        db as Firestore,
+        event.pin,
+        { pairs: updatedPairs, matches: updatedMatches, categoryReplacements },
+        record,
+        { outgoing: outgoingEntry, incoming: incomingEntry },
+        actorEmail,
+      );
+      await Promise.all([
+        saveUserEventRegistration(db as Firestore, incomingEmail, event.pin, {
+          pin: event.pin,
+          name: event.name || event.pin,
+          joinedAt: incomingEntry.joinedAt,
+          bannerUrl: event.bannerUrl || null,
+          paymentStatus: incomingEntry.paymentStatus,
+        }).catch(() => {}),
+        saveUserEventRegistration(db as Firestore, outgoingEntry.email, event.pin, {
+          pin: event.pin,
+          name: event.name || event.pin,
+          joinedAt: outgoingEntry.joinedAt,
+          bannerUrl: event.bannerUrl || null,
+          paymentStatus: outgoingEntry.paymentStatus,
+        }).catch(() => {}),
+      ]);
+    } catch (error) {
+      throw error;
+    }
+
+    onUpdateEvent({ ...event, entries: nextEntries, pairs: updatedPairs, matches: updatedMatches, categoryReplacements });
+    setModalConfig({ title: 'Substituição concluída', message: (outgoing.name || outgoing.nickname) + ' saiu de ' + category.name + ' e ' + (incomingEntry.name || incomingEntry.nickname) + ' assumiu a vaga. Partidas concluídas foram preservadas.', variant: 'success', onConfirm: () => setModalConfig(null) });
+  };
+
   const handleDeleteEntry = (targetPin: string) => {
     const targetEntry = entries.find((e) => e.pin === targetPin);
     setModalConfig({
@@ -1409,6 +1587,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
                     onSaveExpandedEntry={handleSaveExpandedEntry}
                     onDeleteEntry={handleDeleteEntry}
                     onDeleteAllCategoryEntries={handleDeleteAllCategoryEntries}
+                    onReplaceAthlete={handleReplaceCategoryAthlete}
                     onGenerateTemporaryEntries={handleGenerateTemporaryCategoryEntries}
                     temporaryDataCounts={{ entries: temporaryCategoryEntries.length, pairs: temporaryCategoryPairs.length, matches: temporaryCategoryMatches.length }}
                     onDeleteTemporaryData={handleDeleteTemporaryCategoryData}

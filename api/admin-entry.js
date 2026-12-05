@@ -406,6 +406,96 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: "Acesso negado: usuário não é administrador deste evento" });
     }
 
+    if (action === "category-replacement-update") {
+      const eventUpdate = body.eventUpdate || {};
+      const replacement = body.replacement || {};
+      const entryUpdates = body.entryUpdates || {};
+      const allowedUpdateKeys = new Set(["pairs", "matches", "categoryReplacements"]);
+      const updateKeys = Object.keys(eventUpdate);
+      const cleanActorEmail = normalizeEmail(adminEmail);
+      if (!updateKeys.length || updateKeys.some((key) => !allowedUpdateKeys.has(key))
+        || !Array.isArray(eventUpdate.pairs) || !Array.isArray(eventUpdate.matches)
+        || !Array.isArray(eventUpdate.categoryReplacements) || !replacement.id || !replacement.categoryId
+        || !entryUpdates.outgoing?.email || !entryUpdates.incoming?.email
+        || !replacement.outgoing?.email || !replacement.incoming?.email) {
+        return res.status(400).json({ error: "Dados da substituição inválidos ou incompletos" });
+      }
+
+      try {
+        const eventRef = db.collection("events").doc(eventPin);
+        const category = (await eventRef.get()).data()?.categories?.find((item) => item.id === replacement.categoryId);
+        if (!category) return res.status(400).json({ error: "Categoria da substituição não encontrada" });
+        const outgoingEmail = normalizeEmail(replacement.outgoing.email);
+        const incomingEmail = normalizeEmail(replacement.incoming.email);
+        if (!outgoingEmail || !incomingEmail || outgoingEmail === incomingEmail) {
+          return res.status(400).json({ error: "Atletas inválidos para substituição" });
+        }
+        const outgoingRef = eventRef.collection("entries").doc(outgoingEmail);
+        const incomingRef = eventRef.collection("entries").doc(incomingEmail);
+        const auditRefs = [eventRef.collection("audit_logs").doc(), eventRef.collection("audit_logs").doc()];
+        const summary = `Substituição na categoria ${category.name}: ${replacement.outgoing.name || replacement.outgoing.nickname || outgoingEmail} saiu e ${replacement.incoming.name || replacement.incoming.nickname || incomingEmail} entrou. Partidas concluídas e pagamentos não foram transferidos.`;
+
+        await db.runTransaction(async (transaction) => {
+          const [currentEvent, outgoingEntry, incomingEntry] = await Promise.all([
+            transaction.get(eventRef),
+            transaction.get(outgoingRef),
+            transaction.get(incomingRef),
+          ]);
+          if (!currentEvent.exists || !outgoingEntry.exists) {
+            throw new Error("Não foi possível validar as inscrições da substituição. Atualize a tela e tente novamente.");
+          }
+          const outgoingUpdateEmail = normalizeEmail(entryUpdates.outgoing.email);
+          const incomingUpdateEmail = normalizeEmail(entryUpdates.incoming.email);
+          if (outgoingUpdateEmail !== outgoingEmail || incomingUpdateEmail !== incomingEmail) {
+            throw new Error("Os dados das inscrições não correspondem aos atletas da substituição.");
+          }
+          const outgoingCategoryIds = entryUpdates.outgoing.categoryIds || [];
+          const incomingCategoryIds = entryUpdates.incoming.categoryIds || [];
+          if (outgoingCategoryIds.includes(replacement.categoryId) || !incomingCategoryIds.includes(replacement.categoryId)) {
+            throw new Error("As inscrições ainda não refletem a categoria substituída.");
+          }
+          const existingIncoming = incomingEntry.exists ? incomingEntry.data() : null;
+          if (existingIncoming && ((existingIncoming.disabled === true || existingIncoming.paymentStatus === "Cancelado")
+            || (existingIncoming.categoryIds || []).includes(replacement.categoryId))) {
+            throw new Error("O substituto já possui uma inscrição incompatível nesta categoria. Atualize os dados e tente novamente.");
+          }
+          const replacementRecords = eventUpdate.categoryReplacements;
+          if (!replacementRecords.some((item) => item.id === replacement.id && item.categoryId === replacement.categoryId)) {
+            throw new Error("Registro de substituição inválido.");
+          }
+          transaction.update(eventRef, sanitize(eventUpdate));
+          transaction.set(outgoingRef, sanitize(entryUpdates.outgoing));
+          transaction.set(incomingRef, sanitize(entryUpdates.incoming));
+          [replacement.outgoing, replacement.incoming].forEach((participant, index) => {
+            const participantEmail = normalizeEmail(participant.email);
+            const isOutgoing = index === 0;
+            transaction.set(auditRefs[index], {
+              id: auditRefs[index].id,
+              eventPin,
+              registrationEmail: participantEmail,
+              registrationPin: participant.pin || null,
+              registrationId: participant.registrationId || null,
+              participantName: participant.name || participant.nickname || null,
+              categoryId: replacement.categoryId,
+              actorEmail: cleanActorEmail,
+              actorRole: "admin_or_coadmin",
+              action: "category_registration_replaced",
+              changedFields: [],
+              summary,
+              before: isOutgoing ? { role: "saiu", categoryId: replacement.categoryId } : null,
+              after: isOutgoing ? null : { role: "entrou", categoryId: replacement.categoryId },
+              source: "live",
+              createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+          });
+        });
+        return res.status(200).json({ success: true });
+      } catch (error) {
+        console.error("Erro ao salvar substituição de atleta:", error);
+        return res.status(500).json({ error: error?.message || "Não foi possível salvar a substituição." });
+      }
+    }
+
     if (action === "clear-checkin-history") {
       const eventRef = db.collection("events").doc(eventPin);
       const currentEventSnap = await eventRef.get();

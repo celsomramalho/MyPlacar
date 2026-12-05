@@ -1,12 +1,14 @@
 import React from 'react';
-import { ArrowUpDown, Sparkles, Trash2, UserPlus } from 'lucide-react';
+import { ArrowUpDown, Repeat2, Sparkles, Trash2, UserPlus } from 'lucide-react';
 import { ParticipantSearchInput } from '@modules/events/components/ParticipantSearchInput';
 import { filterEntriesByParticipantSearch } from '@modules/events/domain/brackets';
 import { isSimplifiedEntry } from '@modules/events/types';
-import type { EventCategory, TournamentEntry, TournamentEvent, PlayerStanding, TournamentMatch, TournamentPair } from '@modules/events/types';
+import type { CategoryPartnerInfo, EventCategory, TournamentEntry, TournamentEvent, PlayerStanding, TournamentMatch, TournamentPair } from '@modules/events/types';
 import { ParticipantRow } from '@modules/events/components/registration/ParticipantRow';
 import { TechnicalTieDrawModal } from '@modules/events/components/TechnicalTieDrawModal';
 import { EventRegistrationForm } from '@modules/events/domain/registration';
+import { CategoryReplacementModal } from './CategoryReplacementModal';
+import type { UserProfile } from '@modules/auth/types';
 import { isEntryCheckedInToday, isTournamentPeriodActive, getTodayDateStr } from '@modules/events/services/eventRegistrationPeriod';
 
 export interface CategoryEntriesTabProps {
@@ -31,6 +33,7 @@ export interface CategoryEntriesTabProps {
   onSaveExpandedEntry: (entryData: TournamentEntry, originalEntryOrPin: TournamentEntry | string, isDraft?: boolean) => Promise<void> | void;
   onDeleteEntry: (targetPin: string) => void;
   onDeleteAllCategoryEntries?: () => void;
+  onReplaceAthlete?: (outgoing: TournamentEntry, incoming: UserProfile & { categoryPartners?: Record<string, CategoryPartnerInfo> }) => Promise<void>;
   onGenerateTemporaryEntries?: () => void;
   onUpdateEvent: (event: TournamentEvent) => void;
   onToggleCheckIn: (entry: TournamentEntry) => void;
@@ -59,6 +62,7 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
   onSaveExpandedEntry,
   onDeleteEntry,
   onDeleteAllCategoryEntries,
+  onReplaceAthlete,
   onGenerateTemporaryEntries,
   onUpdateEvent,
   onToggleCheckIn,
@@ -70,6 +74,7 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
   const [isDrawModalOpen, setIsDrawModalOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [isClassifiedView, setIsClassifiedView] = React.useState(false);
+  const [isReplacementModalOpen, setIsReplacementModalOpen] = React.useState(false);
   const maxPlayers = category.maxPlayers && category.maxPlayers > 0 ? category.maxPlayers : 8;
   const canGenerateMore = entries.length < maxPlayers;
   const allCategoryMatchesFinished = categoryMatches.length > 0 && categoryMatches.every((match) => match.status === 'finished');
@@ -212,7 +217,7 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
           </p>
         </div>
 
-        {!isReadOnly && ((canGenerateMore && onGenerateTemporaryEntries) || (entries.length > 0 && onDeleteAllCategoryEntries)) && (
+        {!isReadOnly && ((canGenerateMore && onGenerateTemporaryEntries) || (entries.length > 0 && (onDeleteAllCategoryEntries || onReplaceAthlete))) && (
           <div className="flex flex-wrap items-center gap-2">
             {canGenerateMore && onGenerateTemporaryEntries && (
               <button
@@ -235,6 +240,18 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
               >
                 <Trash2 size={16} className="text-red-500" />
                 <span>Deletar</span>
+              </button>
+            )}
+
+            {entries.some((entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado') && onReplaceAthlete && (
+              <button
+                type="button"
+                onClick={() => setIsReplacementModalOpen(true)}
+                className="flex items-center justify-center gap-2 border-2 border-violet-300 bg-violet-50 px-4 py-2.5 text-xs font-black text-violet-800 shadow-xs transition-all hover:bg-violet-100 active:scale-95 rounded-2xl shrink-0 cursor-pointer"
+                title="Substituir atleta sem apagar as partidas já divulgadas"
+              >
+                <Repeat2 size={16} />
+                <span>Substituir atleta</span>
               </button>
             )}
           </div>
@@ -503,6 +520,19 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
           currentWinnerKeys={currentDrawWinners}
           onClose={() => setIsDrawModalOpen(false)}
           onConfirm={handleConfirmDrawWinners}
+        />
+      )}
+
+      {isReplacementModalOpen && onReplaceAthlete && (
+        <CategoryReplacementModal
+          event={event}
+          category={category}
+          categoryEntries={entries}
+          onClose={() => setIsReplacementModalOpen(false)}
+          onConfirm={async (outgoing, incoming) => {
+            await onReplaceAthlete(outgoing, incoming);
+            setIsReplacementModalOpen(false);
+          }}
         />
       )}
     </section>

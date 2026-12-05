@@ -395,6 +395,8 @@ export interface TournamentEvent {
   pairs?: TournamentPair[];
   matches?: TournamentMatch[];
   entries?: TournamentEntry[];
+  /** Registros de substituições que preservam o histórico de participação por categoria. */
+  categoryReplacements?: CategoryReplacementRecord[];
   sponsors?: EventSponsor[];
   raffleSettings?: EventRaffleSettings;
   raffle?: EventRaffle;
@@ -476,6 +478,18 @@ export interface TournamentEvent {
   information?: string;
   /** Reinicia a amostra usada para calcular a duração média da quadra na fila. */
   queueDurationHistoryResetAt?: string;
+}
+
+export interface CategoryReplacementRecord {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  outgoing: Pick<TournamentEntry, 'registrationId' | 'email' | 'pin' | 'name' | 'nickname'>;
+  incoming: Pick<TournamentEntry, 'registrationId' | 'email' | 'pin' | 'name' | 'nickname'>;
+  teamCode?: string;
+  affectedMatchIds: string[];
+  createdAt: number;
+  actorEmail: string;
 }
 
 export type TeamFormationMode = NonNullable<TournamentEvent['teamFormationMode']>;

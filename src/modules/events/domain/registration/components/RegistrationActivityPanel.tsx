@@ -43,6 +43,7 @@ const actionNames: Record<string, string> = {
   team_dissolved: 'Time desfeito',
   team_updated: 'Time alterado',
   checkin_changed: 'Check-in alterado',
+  category_registration_replaced: 'Atleta substituído na categoria',
 };
 
 const displayValue = (value: unknown) => {

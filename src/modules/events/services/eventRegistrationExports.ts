@@ -15,6 +15,7 @@ const eventFileName = (event: TournamentEvent) =>
 
 const actionNames: Record<string, string> = {
   registration_created: 'Inscrição criada', registration_updated: 'Inscrição alterada',
+  category_registration_replaced: 'Atleta substituído na categoria',
   registration_deleted: 'Inscrição excluída', team_formed: 'Time formado',
   team_dissolved: 'Time desfeito', team_updated: 'Time alterado', checkin_changed: 'Check-in alterado',
 };

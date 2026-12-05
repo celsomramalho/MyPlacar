@@ -9,7 +9,7 @@ import type {
   TournamentPair,
 } from '@modules/events/types';
 import type { TeamStanding } from '@modules/events/domain/brackets';
-import { CategoryEntriesTab } from './CategoryEntriesTab';
+import { CategoryEntriesTab, type CategoryEntriesTabProps } from './CategoryEntriesTab';
 import { CategoryTeamsTab } from './CategoryTeamsTab';
 import { CategoryMatchesTab } from './CategoryMatchesTab';
 
@@ -40,6 +40,7 @@ export interface CategoryBoardPanelProps {
   onSaveExpandedEntry: (entryData: TournamentEntry, originalEntryOrPin: TournamentEntry | string, isDraft?: boolean) => Promise<void> | void;
   onDeleteEntry: (targetPin: string) => void;
   onDeleteAllCategoryEntries?: () => void;
+  onReplaceAthlete?: CategoryEntriesTabProps['onReplaceAthlete'];
   onGenerateTemporaryEntries?: () => void;
   temporaryDataCounts: { entries: number; pairs: number; matches: number };
   onDeleteTemporaryData: () => void;
@@ -113,6 +114,7 @@ export const CategoryBoardPanel: React.FC<CategoryBoardPanelProps> = ({
   onSaveExpandedEntry,
   onDeleteEntry,
   onDeleteAllCategoryEntries,
+  onReplaceAthlete,
   onGenerateTemporaryEntries,
   temporaryDataCounts,
   onDeleteTemporaryData,
@@ -203,6 +205,7 @@ export const CategoryBoardPanel: React.FC<CategoryBoardPanelProps> = ({
           onSaveExpandedEntry={onSaveExpandedEntry}
           onDeleteEntry={onDeleteEntry}
           onDeleteAllCategoryEntries={onDeleteAllCategoryEntries}
+          onReplaceAthlete={onReplaceAthlete}
           onGenerateTemporaryEntries={onGenerateTemporaryEntries}
           onUpdateEvent={onUpdateEvent}
           onToggleCheckIn={onToggleCheckIn}

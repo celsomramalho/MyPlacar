@@ -12,11 +12,12 @@ import {
   query,
   runTransaction,
   setDoc,
+  writeBatch,
   updateDoc,
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { minifyPairForStorage, type PaymentStatus, type TournamentEvent, type TournamentPair } from '@modules/events/types';
+import { minifyPairForStorage, type CategoryReplacementRecord, type PaymentStatus, type TournamentEvent, type TournamentPair } from '@modules/events/types';
 import { getAuthInstance } from './authClient';
 
 const auditValue = (value: unknown, field: string): unknown => {
@@ -217,6 +218,7 @@ export interface FirebaseTournamentEvent {
   config?: Record<string, unknown>;
   pairs?: unknown[];
   matches?: FirebaseTournamentMatch[];
+  categoryReplacements?: unknown[];
   interdictedCourts?: string[];
   queueMatchesPerCourt?: number;
   coAdminPins?: string[];
@@ -518,6 +520,104 @@ export const saveAdminEventEntry = async (
     } catch (fetchErr) {
       console.error('Falha no fallback server-side de salvamento:', fetchErr);
       throw new Error(fetchErr instanceof Error ? fetchErr.message : 'Falha na conexão com o servidor ao salvar inscrição.');
+    }
+  }
+};
+
+export const logCategoryReplacement = async (
+  db: Firestore,
+  eventPin: string,
+  categoryId: string,
+  categoryName: string,
+  outgoing: { registrationId?: number; email: string; pin?: string; name?: string; nickname?: string },
+  incoming: { registrationId?: number; email: string; pin?: string; name?: string; nickname?: string },
+  actorEmail: string,
+) => {
+  const batch = writeBatch(db);
+  const activityText = `Substituição na categoria ${categoryName}: ${outgoing.name || outgoing.nickname || outgoing.pin || outgoing.email} saiu e ${incoming.name || incoming.nickname || incoming.pin || incoming.email} entrou. Partidas concluídas e pagamentos não foram transferidos.`;
+  for (const participant of [outgoing, incoming]) {
+    const auditRef = doc(collection(db, 'events', eventPin, 'audit_logs'));
+    const isOutgoing = participant.email.toLowerCase().trim() === outgoing.email.toLowerCase().trim();
+    batch.set(auditRef, {
+      id: auditRef.id,
+      eventPin,
+      registrationEmail: participant.email.toLowerCase().trim(),
+      registrationPin: participant.pin?.toUpperCase().trim() || null,
+      registrationId: participant.registrationId || null,
+      participantName: participant.name || participant.nickname || null,
+      categoryId,
+      actorEmail: actorEmail.toLowerCase().trim(),
+      actorRole: 'admin_or_coadmin',
+      action: 'category_registration_replaced',
+      changedFields: [],
+      summary: activityText,
+      before: isOutgoing ? { role: 'saiu', categoryId } : null,
+      after: isOutgoing ? null : { role: 'entrou', categoryId },
+      source: 'live',
+      createdAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+};
+
+export const saveAdminCategoryReplacement = async (
+  db: Firestore,
+  eventPin: string,
+  eventUpdate: Pick<TournamentEvent, 'pairs' | 'matches' | 'categoryReplacements'>,
+  replacement: CategoryReplacementRecord,
+  entryUpdates: { outgoing: FirebaseTournamentEntry; incoming: FirebaseTournamentEntry },
+  adminEmail: string,
+) => {
+  try {
+    const batch = writeBatch(db);
+    const sanitizedEventUpdate = sanitizeForFirestore(JSON.parse(JSON.stringify({
+      ...eventUpdate,
+      pairs: eventUpdate.pairs.map(minifyPairForStorage),
+    })));
+    batch.update(doc(db, 'events', eventPin), sanitizedEventUpdate);
+    batch.set(doc(db, 'events', eventPin, 'entries', entryUpdates.outgoing.email.toLowerCase().trim()), sanitizeForFirestore(JSON.parse(JSON.stringify(entryUpdates.outgoing))));
+    batch.set(doc(db, 'events', eventPin, 'entries', entryUpdates.incoming.email.toLowerCase().trim()), sanitizeForFirestore(JSON.parse(JSON.stringify(entryUpdates.incoming))));
+    const activityText = `Substituição na categoria ${replacement.categoryName}: ${replacement.outgoing.name || replacement.outgoing.nickname || replacement.outgoing.email} saiu e ${replacement.incoming.name || replacement.incoming.nickname || replacement.incoming.email} entrou. Partidas concluídas e pagamentos não foram transferidos.`;
+    [replacement.outgoing, replacement.incoming].forEach((participant, index) => {
+      const auditRef = doc(collection(db, 'events', eventPin, 'audit_logs'));
+      batch.set(auditRef, {
+        id: auditRef.id,
+        eventPin,
+        registrationEmail: participant.email.toLowerCase().trim(),
+        registrationPin: participant.pin || null,
+        registrationId: participant.registrationId || null,
+        participantName: participant.name || participant.nickname || null,
+        categoryId: replacement.categoryId,
+        actorEmail: adminEmail.toLowerCase().trim(),
+        actorRole: 'admin_or_coadmin',
+        action: 'category_registration_replaced',
+        changedFields: [],
+        summary: activityText,
+        before: index === 0 ? { role: 'saiu', categoryId: replacement.categoryId } : null,
+        after: index === 0 ? null : { role: 'entrou', categoryId: replacement.categoryId },
+        source: 'live',
+        createdAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+    return;
+  } catch (error) {
+    const firebaseError = error as { code?: string; message?: string };
+    const isPermissionError = firebaseError?.code === 'permission-denied' || firebaseError?.message?.includes('Missing or insufficient permissions');
+    if (!isPermissionError || !adminEmail) throw error;
+
+    const baseUrl = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://myplacar.app.br';
+    const response = await fetch(`${baseUrl}/api/admin-entry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'category-replacement-update', eventPin, adminEmail, eventUpdate, replacement, entryUpdates }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.success) {
+      if (body.error === 'Dados da inscrição incompletos para salvamento') {
+        throw new Error('A API publicada ainda não reconhece a substituição de atleta. Não falta nenhum campo para digitar; é necessário publicar a atualização de /api/admin-entry e tentar novamente.');
+      }
+      throw new Error(body.error || 'Não foi possível salvar as partidas e o histórico da substituição.');
     }
   }
 };
