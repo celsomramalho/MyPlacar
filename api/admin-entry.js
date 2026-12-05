@@ -451,7 +451,8 @@ export default async function handler(req, res) {
           }
           const outgoingCategoryIds = entryUpdates.outgoing.categoryIds || [];
           const incomingCategoryIds = entryUpdates.incoming.categoryIds || [];
-          if (outgoingCategoryIds.includes(replacement.categoryId) || !incomingCategoryIds.includes(replacement.categoryId)) {
+          const isOutgoingCancelled = entryUpdates.outgoing.disabled === true || entryUpdates.outgoing.paymentStatus === "Cancelado";
+          if ((!isOutgoingCancelled && outgoingCategoryIds.includes(replacement.categoryId)) || !incomingCategoryIds.includes(replacement.categoryId)) {
             throw new Error("As inscrições ainda não refletem a categoria substituída.");
           }
           const existingIncoming = incomingEntry.exists ? incomingEntry.data() : null;

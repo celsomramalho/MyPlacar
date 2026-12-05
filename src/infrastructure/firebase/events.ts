@@ -568,13 +568,13 @@ export const saveAdminCategoryReplacement = async (
   entryUpdates: { outgoing: FirebaseTournamentEntry; incoming: FirebaseTournamentEntry },
   adminEmail: string,
 ) => {
+  const minifiedEventUpdate = sanitizeForFirestore(JSON.parse(JSON.stringify({
+    ...eventUpdate,
+    pairs: eventUpdate.pairs.map(minifyPairForStorage),
+  })));
   try {
     const batch = writeBatch(db);
-    const sanitizedEventUpdate = sanitizeForFirestore(JSON.parse(JSON.stringify({
-      ...eventUpdate,
-      pairs: eventUpdate.pairs.map(minifyPairForStorage),
-    })));
-    batch.update(doc(db, 'events', eventPin), sanitizedEventUpdate);
+    batch.update(doc(db, 'events', eventPin), minifiedEventUpdate);
     batch.set(doc(db, 'events', eventPin, 'entries', entryUpdates.outgoing.email.toLowerCase().trim()), sanitizeForFirestore(JSON.parse(JSON.stringify(entryUpdates.outgoing))));
     batch.set(doc(db, 'events', eventPin, 'entries', entryUpdates.incoming.email.toLowerCase().trim()), sanitizeForFirestore(JSON.parse(JSON.stringify(entryUpdates.incoming))));
     const activityText = `Substituição na categoria ${replacement.categoryName}: ${replacement.outgoing.name || replacement.outgoing.nickname || replacement.outgoing.email} saiu e ${replacement.incoming.name || replacement.incoming.nickname || replacement.incoming.email} entrou. Partidas concluídas e pagamentos não foram transferidos.`;
@@ -607,17 +607,24 @@ export const saveAdminCategoryReplacement = async (
     if (!isPermissionError || !adminEmail) throw error;
 
     const baseUrl = typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://myplacar.app.br';
-    const response = await fetch(`${baseUrl}/api/admin-entry`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'category-replacement-update', eventPin, adminEmail, eventUpdate, replacement, entryUpdates }),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body.success) {
-      if (body.error === 'Dados da inscrição incompletos para salvamento') {
-        throw new Error('A API publicada ainda não reconhece a substituição de atleta. Não falta nenhum campo para digitar; é necessário publicar a atualização de /api/admin-entry e tentar novamente.');
+    try {
+      const response = await fetch(`${baseUrl}/api/admin-entry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'category-replacement-update', eventPin, adminEmail, eventUpdate: minifiedEventUpdate, replacement, entryUpdates }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.success) {
+        if (body.error === 'Dados da inscrição incompletos para salvamento') {
+          throw new Error('A API publicada ainda não reconhece a substituição de atleta. Não falta nenhum campo para digitar; é necessário publicar a atualização de /api/admin-entry e tentar novamente.');
+        }
+        throw new Error(body.error || 'Não foi possível salvar as partidas e o histórico da substituição.');
       }
-      throw new Error(body.error || 'Não foi possível salvar as partidas e o histórico da substituição.');
+    } catch (fetchErr) {
+      if (fetchErr instanceof TypeError) {
+        throw new Error('Não foi possível conectar ao servidor (/api/admin-entry). Verifique se o servidor local está em execução e tente novamente.');
+      }
+      throw fetchErr;
     }
   }
 };
