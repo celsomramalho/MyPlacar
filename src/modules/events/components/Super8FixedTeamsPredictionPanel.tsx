@@ -45,12 +45,14 @@ const TeamName: React.FC<{
   const isP2Premium = isPremiumAthlete(pair.p2, premiumAthleteEmail, premiumAthletePin);
   const rankClass = rank === 1 ? 'text-amber-600' : rank === 2 ? 'text-slate-500' : rank === 3 ? 'text-orange-700' : rank ? 'text-indigo-600' : 'text-slate-400';
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-[11px] leading-relaxed">
-      <span className={`truncate font-black ${isP1Premium ? 'text-blue-700' : 'text-slate-800'}`}>
-        {athleteName(pair.p1)}{isP1Premium && <Star size={9} fill="currentColor" className="ml-0.5 inline-block text-blue-600" />}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-[11px] leading-snug">
+      <span className="inline-flex min-w-0 max-w-full items-center gap-x-1">
+        <span className={`truncate font-black ${isP1Premium ? 'text-blue-700' : 'text-slate-800'}`}>
+          {athleteName(pair.p1)}{isP1Premium && <Star size={9} fill="currentColor" className="ml-0.5 inline-block text-blue-600" />}
+        </span>
+        <span className="shrink-0 text-slate-400">/</span>
       </span>
-      <span className="text-slate-400">/</span>
-      <span className={`truncate font-black ${isP2Premium ? 'text-blue-700' : 'text-slate-800'}`}>
+      <span className={`min-w-0 max-w-full truncate font-black ${isP2Premium ? 'text-blue-700' : 'text-slate-800'}`}>
         {athleteName(pair.p2)}{isP2Premium && <Star size={9} fill="currentColor" className="ml-0.5 inline-block text-blue-600" />}
       </span>
       {showRank && <span className={rankClass}>(#{rank ?? '—'})</span>}
@@ -107,7 +109,7 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
   }
 
   const progressLabel = result.completedMatches === 0 ? 'Antes da Rodada 1' : `Após ${result.completedMatches} de 28 partidas`;
-  const skillColumnLabel = result.completedMatches === 28 ? 'Skill final' : 'Skill do time';
+  const skillColumnLabel = result.completedMatches === 28 ? 'Skill final' : 'Skill';
   const premiumTeam = teams.find((pair) => isPremiumTeam(pair, premiumAthleteEmail, premiumAthletePin));
   const premiumSkill = premiumTeam ? result.skillByTeam.get(premiumTeam.id) : undefined;
   const skillClassName = (value: number) =>
@@ -131,19 +133,19 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
         <div>
           <div className="mb-2 flex items-center gap-2 text-slate-800"><Trophy size={15} className="text-amber-500" /><h5 className="text-xs font-black">Classificação dos times e chance de pódio</h5></div>
           <div className="overflow-hidden rounded-2xl border border-slate-100">
-            <div className="grid grid-cols-[1.8rem_minmax(0,1fr)_2.8rem_3.4rem_3.8rem] items-center gap-1.5 bg-slate-50 px-3 py-2 text-[8px] font-black uppercase tracking-wide text-slate-400">
-              <span>Pos.</span><span>Time</span><span className="text-center">V / SG</span><span className="text-center normal-case">{skillColumnLabel}</span><span className="text-right">Pódio</span>
+            <div className="grid grid-cols-[1.15rem_minmax(0,1fr)_2.45rem_2.35rem_2.95rem] items-center gap-1 bg-slate-50 px-2 py-2 text-[8px] font-black uppercase tracking-wide text-slate-400">
+              <span>#</span><span>Time</span><span className="text-right">V / SG</span><span className="text-right leading-tight normal-case">{skillColumnLabel}</span><span className="text-right">Pódio</span>
             </div>
             {orderedStandings.map((standing) => {
               const chance = result.podiumChanceByTeam.get(standing.pair.id) ?? 0;
               const width = Math.max(0, Math.min(100, chance));
               return (
-                <div key={standing.pair.id} className="grid grid-cols-[1.8rem_minmax(0,1fr)_2.8rem_3.4rem_3.8rem] items-center gap-1.5 border-t border-slate-100 px-3 py-2.5">
+                <div key={standing.pair.id} className="grid grid-cols-[1.15rem_minmax(0,1fr)_2.45rem_2.35rem_2.95rem] items-center gap-1 border-t border-slate-100 px-2 py-2.5">
                   <span className="text-[11px] font-black text-slate-500">{standing.rank}</span>
-                  <span className="min-w-0"><TeamName pair={standing.pair} ranks={ranks} showRank={false} premiumAthleteEmail={premiumAthleteEmail} premiumAthletePin={premiumAthletePin} /></span>
-                  <span className="text-center text-[10px] font-bold text-slate-500">{standing.wins} / {standing.gamesDiff > 0 ? `+${standing.gamesDiff}` : standing.gamesDiff}</span>
-                  <span className="text-center text-[10px] font-black text-slate-700">{formatSkill(result.skillByTeam.get(standing.pair.id) ?? 50)}</span>
-                  <span className="text-right text-[11px] font-black text-sky-700">{chance.toFixed(1)}%</span>
+                  <span className="min-w-0 pr-0.5"><TeamName pair={standing.pair} ranks={ranks} showRank={false} premiumAthleteEmail={premiumAthleteEmail} premiumAthletePin={premiumAthletePin} /></span>
+                  <span className="text-right text-[10px] font-bold tabular-nums text-slate-500 whitespace-nowrap">{standing.wins} / {standing.gamesDiff > 0 ? `+${standing.gamesDiff}` : standing.gamesDiff}</span>
+                  <span className="text-right text-[10px] font-black tabular-nums text-slate-700">{formatSkill(result.skillByTeam.get(standing.pair.id) ?? 50)}</span>
+                  <span className="text-right text-[11px] font-black tabular-nums text-sky-700">{chance.toFixed(1)}%</span>
                   <div className="col-span-4 -mt-1 h-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-sky-500 transition-[width]" style={{ width: `${width}%` }} /></div>
                 </div>
               );
