@@ -563,7 +563,7 @@ export const logCategoryReplacement = async (
 export const saveAdminCategoryReplacement = async (
   db: Firestore,
   eventPin: string,
-  eventUpdate: Pick<TournamentEvent, 'pairs' | 'matches' | 'categoryReplacements'>,
+  eventUpdate: Required<Pick<TournamentEvent, 'pairs' | 'matches' | 'categoryReplacements'>>,
   replacement: CategoryReplacementRecord,
   entryUpdates: { outgoing: FirebaseTournamentEntry; incoming: FirebaseTournamentEntry },
   adminEmail: string,
