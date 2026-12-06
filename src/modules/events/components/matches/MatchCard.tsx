@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Trophy, Clock, Trash2, Calendar, Check, Wifi, Play, MapPin, RotateCcw, ArrowRightLeft, CircleDot, Dices, Loader2, RefreshCw, Watch } from 'lucide-react';
+import { Trophy, Clock, Trash2, Calendar, Check, Wifi, Play, MapPin, RotateCcw, Dices, Loader2, RefreshCw, Watch } from 'lucide-react';
 import type { TournamentEvent, TournamentMatch, TournamentPair } from '../../types';
 import { getPhaseLabel, parseMatchSets, isSetScoreComplete, hasMatchScoreActivity, getMatchFinishButtonLabel } from '../../domain/brackets';
 import { resolveCourtMinutes, resolveMatchRules } from '../../domain/rules/eventMatchRules';
@@ -220,13 +220,10 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   const drawFinalizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestServingOffsetRef = useRef<number | null>(match.servingOrderOffset ?? null);
   const isTennisOrBeach = sportId === 'tennis' || sportId === 'beach-tennis';
-  const servingOffset = match.servingOrderOffset;
-  const servingTeam = servingOffset === undefined ? null : servingOffset % 2 === 0 ? 'p1' : 'p2';
-  const servingPartner = servingOffset !== undefined && servingOffset >= 2;
-  const team1FirstName = match.serveOrderP1Reversed ? team1P2Name || team1P1Name || team1Name : team1P1Name || team1Name;
-  const team1SecondName = match.serveOrderP1Reversed ? team1P1Name : team1P2Name;
-  const team2FirstName = match.serveOrderP2Reversed ? team2P2Name || team2P1Name || team2Name : team2P1Name || team2Name;
-  const team2SecondName = match.serveOrderP2Reversed ? team2P1Name : team2P2Name;
+  const team1FirstName = team1P1Name || team1Name;
+  const team1SecondName = team1P2Name;
+  const team2FirstName = team2P1Name || team2Name;
+  const team2SecondName = team2P2Name;
 
   useEffect(() => () => {
     if (drawTimerRef.current) clearInterval(drawTimerRef.current);
@@ -290,12 +287,6 @@ export const MatchCard: React.FC<MatchCardProps> = ({
         }, 260);
       }
     }, 220);
-  };
-
-  const toggleServeOrder = (team: 'p1' | 'p2') => {
-    if (!onServeSettingsChange) return;
-    const field = team === 'p1' ? 'serveOrderP1Reversed' : 'serveOrderP2Reversed';
-    onServeSettingsChange(match.id, { [field]: !match[field] });
   };
 
   // Determina se já há um vencedor definido pelo placar
@@ -769,11 +760,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1">
-                    <p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p1' && !servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t1Style.text}`}>{team1FirstName}</p>
-                    {isOnCourt && servingTeam === 'p1' && !servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}
-                  </div>
-                  {team1SecondName && <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p1' && servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t1Style.text}`}>{team1SecondName}</p>{isOnCourt && servingTeam === 'p1' && servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>}
+                  <p className={`text-sm font-black leading-tight truncate ${t1Style.text}`}>{team1FirstName}</p>
+                  {team1SecondName && <p className={`text-sm font-black leading-tight truncate ${t1Style.text}`}>{team1SecondName}</p>}
                 </div>
                 {isFinished && match.winnerPairId === match.pair1Id && (
                   <Trophy size={14} className="text-amber-300 shrink-0" fill="currentColor" />
@@ -784,7 +772,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-0.5">{team1Code && <p className={`text-xs font-bold ${t1Style.subText}`}>[{team1Code}]</p>}{isOnCourt && team1P2Name && isTennisOrBeach && <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); toggleServeOrder('p1'); }} className="w-6 h-6 rounded-full bg-white text-slate-700 shadow-sm flex items-center justify-center disabled:opacity-40" title="Trocar a ordem de saque dos parceiros"><ArrowRightLeft size={12} /></button>}</div>
+              {team1Code && <p className={`text-xs font-bold mt-0.5 ${t1Style.subText}`}>[{team1Code}]</p>}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -858,8 +846,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p2' && !servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t2Style.text}`}>{team2FirstName}</p>{isOnCourt && servingTeam === 'p2' && !servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>
-                  {team2SecondName && <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p2' && servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t2Style.text}`}>{team2SecondName}</p>{isOnCourt && servingTeam === 'p2' && servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>}
+                  <p className={`text-sm font-black leading-tight truncate ${t2Style.text}`}>{team2FirstName}</p>
+                  {team2SecondName && <p className={`text-sm font-black leading-tight truncate ${t2Style.text}`}>{team2SecondName}</p>}
                 </div>
                 {isFinished && match.winnerPairId === match.pair2Id && (
                   <Trophy size={14} className="text-amber-300 shrink-0" fill="currentColor" />
@@ -870,7 +858,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-0.5">{team2Code && <p className={`text-xs font-bold ${t2Style.subText}`}>[{team2Code}]</p>}{isOnCourt && team2P2Name && isTennisOrBeach && <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); toggleServeOrder('p2'); }} className="w-6 h-6 rounded-full bg-white text-slate-700 shadow-sm flex items-center justify-center disabled:opacity-40" title="Trocar a ordem de saque dos parceiros"><ArrowRightLeft size={12} /></button>}</div>
+              {team2Code && <p className={`text-xs font-bold mt-0.5 ${t2Style.subText}`}>[{team2Code}]</p>}
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -911,8 +899,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p1' && !servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t1Style.text}`}>{team1FirstName}</p>{isOnCourt && servingTeam === 'p1' && !servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>
-                  {team1SecondName && <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p1' && servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t1Style.text}`}>{team1SecondName}</p>{isOnCourt && servingTeam === 'p1' && servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>}
+                  <p className={`text-sm font-black leading-tight truncate ${t1Style.text}`}>{team1FirstName}</p>
+                  {team1SecondName && <p className={`text-sm font-black leading-tight truncate ${t1Style.text}`}>{team1SecondName}</p>}
                 </div>
                 {isFinished && match.winnerPairId === match.pair1Id && (
                   <Trophy size={14} className="text-amber-300 shrink-0" fill="currentColor" />
@@ -923,7 +911,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-0.5">{team1Code && <p className={`text-xs font-bold ${t1Style.subText}`}>[{team1Code}]</p>}{isOnCourt && team1P2Name && isTennisOrBeach && <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); toggleServeOrder('p1'); }} className="w-6 h-6 rounded-full bg-white text-slate-700 shadow-sm flex items-center justify-center disabled:opacity-40" title="Trocar a ordem de saque dos parceiros"><ArrowRightLeft size={12} /></button>}</div>
+              {team1Code && <p className={`text-xs font-bold mt-0.5 ${t1Style.subText}`}>[{team1Code}]</p>}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1016,8 +1004,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p2' && !servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t2Style.text}`}>{team2FirstName}</p>{isOnCourt && servingTeam === 'p2' && !servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>
-                  {team2SecondName && <div className="flex items-center gap-1"><p className={`text-sm font-black leading-tight truncate ${isOnCourt && servingTeam === 'p2' && servingPartner ? 'bg-[#bef264] text-[#1a1a1a] px-1 rounded' : t2Style.text}`}>{team2SecondName}</p>{isOnCourt && servingTeam === 'p2' && servingPartner && <span className="w-5 h-5 rounded-full bg-white text-sky-600 flex items-center justify-center shrink-0" title="Sacador atual"><CircleDot size={12} /></span>}</div>}
+                  <p className={`text-sm font-black leading-tight truncate ${t2Style.text}`}>{team2FirstName}</p>
+                  {team2SecondName && <p className={`text-sm font-black leading-tight truncate ${t2Style.text}`}>{team2SecondName}</p>}
                 </div>
                 {isFinished && match.winnerPairId === match.pair2Id && (
                   <Trophy size={14} className="text-amber-300 shrink-0" fill="currentColor" />
@@ -1028,7 +1016,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-0.5">{team2Code && <p className={`text-xs font-bold ${t2Style.subText}`}>[{team2Code}]</p>}{isOnCourt && team2P2Name && isTennisOrBeach && <button type="button" disabled={isReadOnly} onClick={(e) => { e.stopPropagation(); toggleServeOrder('p2'); }} className="w-6 h-6 rounded-full bg-white text-slate-700 shadow-sm flex items-center justify-center disabled:opacity-40" title="Trocar a ordem de saque dos parceiros"><ArrowRightLeft size={12} /></button>}</div>
+              {team2Code && <p className={`text-xs font-bold mt-0.5 ${t2Style.subText}`}>[{team2Code}]</p>}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
