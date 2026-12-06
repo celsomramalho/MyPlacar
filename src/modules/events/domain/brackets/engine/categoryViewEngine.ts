@@ -51,6 +51,56 @@ export const getCategoryMatches = (
   );
 };
 
+export type CategoryStatusCode = 'waiting' | 'in_progress' | 'finished';
+
+export interface CategoryStatusInfo {
+  code: CategoryStatusCode;
+  label: 'Aguardando' | 'Em andamento' | 'Finalizada';
+  totalMatches: number;
+  finishedMatches: number;
+}
+
+/**
+ * Resolve o status competitivo da categoria a partir das suas partidas:
+ * - Aguardando: nenhuma partida finalizada (todas aguardando placar ou ainda sem partidas)
+ * - Em andamento: ao menos uma partida finalizada, mas ainda faltam partidas
+ * - Finalizada: todas as partidas da categoria estão finalizadas
+ */
+export const getCategoryStatus = (
+  matches: TournamentMatch[],
+  pairs: TournamentPair[],
+  category?: Pick<EventCategory, 'id'> | null
+): CategoryStatusInfo => {
+  const categoryMatches = getCategoryMatches(matches, pairs, category);
+  const totalMatches = categoryMatches.length;
+  const finishedMatches = categoryMatches.filter((match) => match.status === 'finished').length;
+
+  if (totalMatches > 0 && finishedMatches === totalMatches) {
+    return {
+      code: 'finished',
+      label: 'Finalizada',
+      totalMatches,
+      finishedMatches,
+    };
+  }
+
+  if (finishedMatches > 0) {
+    return {
+      code: 'in_progress',
+      label: 'Em andamento',
+      totalMatches,
+      finishedMatches,
+    };
+  }
+
+  return {
+    code: 'waiting',
+    label: 'Aguardando',
+    totalMatches,
+    finishedMatches,
+  };
+};
+
 export const buildPairsById = (pairs: TournamentPair[]): Map<string, TournamentPair> => {
   const map = new Map<string, TournamentPair>();
   pairs.forEach((pair) => map.set(pair.id, pair));

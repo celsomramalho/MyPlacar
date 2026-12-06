@@ -42,6 +42,7 @@ import {
 } from '../../src/modules/events/services/eventRegistrationPeriod';
 import { isPreDefinedTeamDraw, requiresPartnerDetails } from '../../src/modules/events/domain/registration/engine/partnerRequirements';
 import { buildCategoryReplacementNoticeContent } from '../../src/modules/events/services/eventNotificationService';
+import { resolveEntryPaymentState, getEventPaymentStats } from '../../src/modules/events/services/eventPaymentStats';
 
 // ─── Helpers de Teste ────────────────────────────────────────────────────────
 
@@ -691,5 +692,100 @@ describe('R-T26 a R-T30 – Verificação de Vagas por Gênero', () => {
     expect(multiCatNotice).toContain('R$ 80.00');
     expect(multiCatNotice).toContain('Aguardando Confirmação');
     expect(multiCatNotice).toContain('R$ 150.00');
+  });
+});
+
+describe('R-T33 a R-T36 – Resolução unificada de status financeiro a partir dos pagamentos', () => {
+  it('R-T33: reconcilia inscrição com pagamento parcial Confirmado + Isento mesmo quando paymentStatus raiz está desatualizado', () => {
+    const event = { registrationFee: 35, extraCategoryFee: 25 };
+    const entry = makeEntry({
+      pin: 'CELSO',
+      categoryIds: ['sup8mi_d'],
+      dueAmount: 35,
+      paidAmount: 0.35,
+      paymentStatus: 'Aguardando Confirmação',
+      payments: [
+        { id: 'manual-1', amount: 0.35, date: 1, provider: 'manual', status: 'Confirmado', receiptUrl: 'data:image/jpeg;base64,abc' },
+        { id: 'manual-2', amount: 34.65, date: 2, provider: 'manual', status: 'Isento', receiptUrl: 'data:image/png;base64,def' },
+      ],
+    });
+
+    const resolved = resolveEntryPaymentState(entry, { event });
+    expect(resolved.paymentStatus).toBe('Isento');
+    expect(resolved.isExempt).toBe(true);
+    expect(resolved.isConfirmed).toBe(true);
+    expect(resolved.hasAwaitingReview).toBe(false);
+    expect(resolved.confirmedPaidAmount).toBe(0.35);
+    expect(resolved.settledAmount).toBe(35);
+    expect(resolved.pendingAmount).toBe(0);
+
+    const stats = getEventPaymentStats({
+      pin: 'super8teste',
+      name: 'Super8 testes',
+      active: true,
+      createdAt: 0,
+      ...event,
+      entries: [entry],
+    });
+    expect(stats.exemptCount).toBe(1);
+    expect(stats.totalPaid).toBe(0.35);
+    expect(stats.awaitingCount).toBe(0);
+    expect(stats.preCount).toBe(0);
+  });
+
+  it('R-T34: mantém status Aguardando Confirmação quando existe novo comprovante pendente de validação', () => {
+    const event = { registrationFee: 35, extraCategoryFee: 25 };
+    const entry = makeEntry({
+      categoryIds: ['cat1', 'cat2'],
+      dueAmount: 60,
+      paymentStatus: 'Confirmado',
+      payments: [
+        { id: 'p1', amount: 35, date: 1, provider: 'manual', status: 'Confirmado', receiptUrl: 'data:image/jpeg;base64,1' },
+        { id: 'p2', amount: 25, date: 2, provider: 'manual', status: 'pending', receiptUrl: 'data:image/jpeg;base64,2' },
+      ],
+    });
+
+    const resolved = resolveEntryPaymentState(entry, { event });
+    expect(resolved.paymentStatus).toBe('Aguardando Confirmação');
+    expect(resolved.hasAwaitingReview).toBe(true);
+    expect(resolved.isConfirmed).toBe(false);
+    expect(resolved.settledAmount).toBe(35);
+    expect(resolved.submittedAmount).toBe(60);
+    expect(resolved.pendingAmount).toBe(25);
+  });
+
+  it('R-T35: remove flag Isento quando o item de pagamento foi alterado de Isento para Confirmado', () => {
+    const event = { registrationFee: 50, extraCategoryFee: 25 };
+    const entry = makeEntry({
+      dueAmount: 50,
+      paymentStatus: 'Isento',
+      payments: [
+        { id: 'p1', amount: 50, date: 1, provider: 'manual', status: 'Confirmado', receiptUrl: 'data:image/jpeg;base64,1' },
+      ],
+    });
+
+    const resolved = resolveEntryPaymentState(entry, { event });
+    expect(resolved.paymentStatus).toBe('Confirmado');
+    expect(resolved.isExempt).toBe(false);
+    expect(resolved.isConfirmed).toBe(true);
+    expect(resolved.confirmedPaidAmount).toBe(50);
+    expect(resolved.settledAmount).toBe(50);
+    expect(resolved.pendingAmount).toBe(0);
+  });
+
+  it('R-T36: buildCategoryConfirmedCountMap considera confirmada a inscrição quitada por pagamentos Confirmado + Isento', () => {
+    const entry = makeEntry({
+      categoryIds: ['cat1'],
+      dueAmount: 35,
+      paidAmount: 0.35,
+      paymentStatus: 'Aguardando Confirmação',
+      payments: [
+        { id: 'p1', amount: 0.35, date: 1, status: 'Confirmado' },
+        { id: 'p2', amount: 34.65, date: 2, status: 'Isento' },
+      ],
+    });
+
+    const confirmedMap = buildCategoryConfirmedCountMap([entry], false);
+    expect(confirmedMap.cat1).toBe(1);
   });
 });

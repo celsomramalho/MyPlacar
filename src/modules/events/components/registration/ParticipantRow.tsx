@@ -178,13 +178,20 @@ export const ParticipantRow: React.FC<ParticipantRowProps> = ({
               </p>
             )}
 
-            {(category || pair) && (
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                {category ? (
-                  <span className="inline-flex min-w-0 truncate bg-slate-100 text-slate-700 font-black px-2.5 py-0.5 rounded-lg text-[10px] border border-slate-200/60">
-                    {category.abbreviation || category.name}
-                  </span>
-                ) : <span />}
+            {(category || pair || (isSuper8 && Boolean(formatRegistrationId(entry.registrationId)))) && (
+              <div className="flex min-w-0 items-center justify-between gap-2 flex-wrap">
+                <div className="flex min-w-0 items-center gap-2">
+                  {category && (
+                    <span className="inline-flex min-w-0 truncate bg-slate-100 text-slate-700 font-black px-2.5 py-0.5 rounded-lg text-[10px] border border-slate-200/60">
+                      {category.abbreviation || category.name}
+                    </span>
+                  )}
+                  {isSuper8 && formatRegistrationId(entry.registrationId) && (
+                    <span className="shrink-0 font-mono font-black text-emerald-600 text-sm tracking-wider">
+                      {formatRegistrationId(entry.registrationId)}
+                    </span>
+                  )}
+                </div>
                 {pair && (
                   <span className="ml-auto shrink-0 font-mono text-sky-800 bg-sky-100 border border-sky-300 px-2 py-0.5 rounded-lg text-[10px] font-black inline-flex items-center gap-1">
                     <Users size={11} /> {pair.teamCode || 'Time formado'}
@@ -279,12 +286,6 @@ export const ParticipantRow: React.FC<ParticipantRowProps> = ({
             </button>
           )}
           </div>
-
-          {isSuper8 && (
-            <span className="font-mono font-black text-emerald-600 text-sm tracking-wider">
-              {formatRegistrationId(entry.registrationId)}
-            </span>
-          )}
         </div>
       </div>
 

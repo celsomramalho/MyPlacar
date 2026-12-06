@@ -105,12 +105,15 @@ import {
   getCategoryEntries,
   getCategoryMatches,
   getCategoryPairs,
+  getCategoryStatus,
   pairHasSameParticipants,
   pairsSharePlayer,
   sortMatchesByDateDesc,
   validateCategoryGenders,
 } from '../domain/brackets';
+import { CategorySelectorCard } from '../components/CategorySelectorCard';
 import { calculateQueueState, CourtQueuePanel } from '../domain/queue';
+import { resolveEntryPaymentState } from '../services/eventPaymentStats';
 import { createMercadoPagoPreference, getMercadoPagoPaymentStatus, loadMercadoPagoSecurityScript, type PixPaymentResult } from '../services/mercadoPagoCheckout';
 import {
   getRegistrationPeriodStatus,
@@ -733,20 +736,18 @@ export const EventDetailScreen: React.FC<Props> = ({
     };
   }, [event]);
 
-  const currentEntryDueAmount = currentUserEntry?.dueAmount ?? event.registrationFee ?? 0;
-  const currentEntryPaidAmount = currentUserEntry?.payments?.length
-    ? currentUserEntry.payments.reduce((sum, item) => {
-        const isConfirmedPayment = item.status === 'Confirmado' || item.status === 'approved' || item.status === 'Pago';
-        const isLegacyConfirmedPayment = !item.status && (currentUserEntry.paymentStatus === 'Confirmado' || currentUserEntry.paymentStatus === 'Pago');
-        return sum + (isConfirmedPayment || isLegacyConfirmedPayment ? Number(item.amount || 0) : 0);
-      }, 0)
-    : currentUserEntry?.paidAmount ?? 0;
-  const currentEntryPendingAmount = Math.max(0, currentEntryDueAmount - currentEntryPaidAmount);
+  const resolvedCurrentEntryPayment = currentUserEntry
+    ? resolveEntryPaymentState(currentUserEntry, { event })
+    : null;
+  const currentEntryDueAmount = resolvedCurrentEntryPayment?.dueAmount ?? currentUserEntry?.dueAmount ?? event.registrationFee ?? 0;
+  const currentEntryPaidAmount = resolvedCurrentEntryPayment?.settledAmount ?? 0;
+  const currentEntryPendingAmount = resolvedCurrentEntryPayment?.pendingAmount ?? 0;
   const canPayCurrentEntry = Boolean(
       currentUserEntry &&
       event.paymentType === 'mercadopago' &&
       currentEntryPendingAmount > 0 &&
-      !['Confirmado', 'Pago', 'Isento'].includes(currentUserEntry.paymentStatus || '')
+      !resolvedCurrentEntryPayment?.isConfirmed &&
+      !resolvedCurrentEntryPayment?.isCancelled
   );
 
   const checkDetailPixPaymentConfirmation = async (paymentId: string, email: string) => {
@@ -1853,9 +1854,12 @@ export const EventDetailScreen: React.FC<Props> = ({
     });
   };
 
-  // Inscritos na categoria ativa
+  // Inscritos ativos na categoria ativa (no lado do atleta, oculta inscrições canceladas/desabilitadas)
   const categoryEntries = useMemo(
-    () => getCategoryEntries(entries, activeCategory),
+    () =>
+      getCategoryEntries(entries, activeCategory).filter(
+        (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
+      ),
     [entries, activeCategory]
   );
 
@@ -2020,7 +2024,9 @@ export const EventDetailScreen: React.FC<Props> = ({
       });
 
       if (isIndividualScoreCategory(category, event) && canUseSuper8Predictor(event, category, isSevenGamesFormat)) {
-        const categoryEntries = getCategoryEntries(entries, category);
+        const categoryEntries = getCategoryEntries(entries, category).filter(
+          (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
+        );
         if (categoryMatches.length === 0 && categoryEntries.length === 8) return true;
         const standingsOptions: Super8StandingsOptions = {
           scoringMode: isRanking ? 'rankingPoints' : 'wins',
@@ -2404,22 +2410,14 @@ export const EventDetailScreen: React.FC<Props> = ({
           {/* Bloco de Inscrição do Usuário */}
           {isParticipant && currentUserEntry ? (
             (() => {
-              const isFree = (event.registrationFee ?? 0) === 0 && (event.extraCategoryFee ?? 0) === 0;
-              const isCancelled = Boolean(
-                currentUserEntry.disabled ||
-                currentUserEntry.paymentStatus === 'Cancelado'
-              );
-              const isConfirmed = !isCancelled && (
-                isFree ||
-                currentUserEntry.paymentStatus === 'Confirmado' ||
-                currentUserEntry.paymentStatus === 'Pago' ||
-                currentUserEntry.paymentStatus === 'Isento'
-              );
-              const isWaitingConfirmation =
+              const isCancelled = Boolean(resolvedCurrentEntryPayment?.isCancelled);
+              const isConfirmed = Boolean(resolvedCurrentEntryPayment?.isConfirmed);
+              const isWaitingConfirmation = Boolean(
                 !isConfirmed &&
                 !isCancelled &&
-                (currentUserEntry.paymentStatus === 'Aguardando Confirmação' ||
-                  Boolean(currentUserEntry.payments?.some((p) => Boolean(p.receiptUrl || p.provider === 'manual'))));
+                (resolvedCurrentEntryPayment?.hasAwaitingReview ||
+                  currentUserEntry.paymentStatus === 'Aguardando Confirmação')
+              );
               const isTournamentActive = isTournamentPeriodActive(event);
               const todayStr = getTodayDateStr();
               const hasFinishedToday = entryHasFinishedMatchOnDate(currentUserEntry, event.matches, pairsById, todayStr);
@@ -2905,10 +2903,13 @@ export const EventDetailScreen: React.FC<Props> = ({
                 <div id="event-detail-categories-selector" className="grid grid-cols-2 gap-2">
                   {userCategories.map((cat) => {
                     const isSelected = activeCategory?.id === cat.id;
+                    const statusInfo = getCategoryStatus(event.matches || [], event.pairs || [], cat);
                     return (
-                      <button
+                      <CategorySelectorCard
                         key={cat.id}
-                        type="button"
+                        category={cat}
+                        statusInfo={statusInfo}
+                        isSelected={isSelected}
                         onClick={() => {
                           setUserSelectedCategoryId(cat.id);
                           setSelectedEntries(new Set());
@@ -2918,18 +2919,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                             setUserCategoryView(getDefaultCategoryClassificationView(event, cat));
                           }
                         }}
-                        className={`min-w-0 min-h-11 px-3 py-2 rounded-xl text-xs leading-tight font-black transition-all cursor-pointer break-words ${
-                          isSelected
-                            ? 'bg-slate-900 text-white shadow-md'
-                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span className="flex flex-col items-center gap-1">
-                          <span>{cat.name}</span>
-                          <span>({cat.abbreviation})</span>
-                          {cat.startTime && <span className="text-[10px] font-bold text-emerald-600">Início: {cat.startTime}</span>}
-                        </span>
-                      </button>
+                      />
                     );
                   })}
                 </div>
@@ -3690,7 +3680,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                     ? 'As categorias, lista de inscritos, times e jogos deste evento estão disponíveis apenas para atletas com inscrição ativa e confirmada.'
                     : currentUserEntry.disabled || currentUserEntry.paymentStatus === 'Cancelado'
                     ? 'Sua inscrição neste evento está cancelada ou desativada. Reative sua inscrição para acessar as categorias, times e partidas.'
-                    : currentUserEntry.paymentStatus === 'Aguardando Confirmação' || Boolean(currentUserEntry.payments?.some((p) => Boolean(p.receiptUrl || p.provider === 'manual')))
+                    : resolvedCurrentEntryPayment?.hasAwaitingReview || resolvedCurrentEntryPayment?.paymentStatus === 'Aguardando Confirmação'
                     ? 'Seu comprovante foi anexado e está pendente de confirmação pelo organizador. Assim que for validado, seu acesso completo será liberado.'
                     : 'Sua inscrição está aguardando pagamento. Conclua o pagamento para liberar o acesso às categorias, times e jogos.'}
                 </p>

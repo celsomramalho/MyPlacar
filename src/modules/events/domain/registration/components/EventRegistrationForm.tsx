@@ -45,7 +45,7 @@ import { compressImageToDataUrl } from '@shared/utils/imageResize';
 import { buildPixTxid } from '@shared/utils/pixTxid';
 import { buildPixBrCode } from '@shared/utils/pixBrCode';
 import { eventNotificationService } from '@modules/events/services/eventNotificationService';
-import type { PaymentReviewStatus } from '@modules/events/services/eventPaymentStats';
+import { resolveEntryPaymentState, type PaymentReviewStatus } from '@modules/events/services/eventPaymentStats';
 import { RegistrationActivityPanel } from './RegistrationActivityPanel';
 
 export interface EventRegistrationFormProps {
@@ -187,14 +187,17 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     return reconcileLegacyPendingPaymentAmounts(payments, form.pricing.dueAmount);
   }, [entry.payments, entry.paidAmount, entry.dueAmount, entry.joinedAt, entry.pin, entry.paymentStatus, localPaymentsOverride, form.pricing.dueAmount]);
 
-  const totalPaid = useMemo(() => {
-    const entryIsConfirmed = entry.paymentStatus === 'Confirmado' || entry.paymentStatus === 'Pago' || entry.paymentStatus === 'Isento';
-    return existingPayments.reduce((acc, curr) => {
-      const isConfirmedPayment = curr.status === 'Confirmado' || curr.status === 'approved' || curr.status === 'Pago' || curr.status === 'Isento';
-      const isLegacyConfirmedPayment = !curr.status && entryIsConfirmed;
-      return acc + (isConfirmedPayment || isLegacyConfirmedPayment ? (curr.amount || 0) : 0);
-    }, 0);
-  }, [existingPayments, entry.paymentStatus]);
+  const resolvedPaymentState = useMemo(
+    () =>
+      resolveEntryPaymentState(entry, {
+        event,
+        dueAmount: form.pricing.dueAmount,
+        paymentsOverride: existingPayments,
+      }),
+    [entry, event, form.pricing.dueAmount, existingPayments]
+  );
+
+  const totalPaid = resolvedPaymentState.settledAmount;
 
   // Pagamentos pendentes também representam valores que o atleta já enviou.
   // Ao adicionar categorias, cobrar novamente o total devido duplicaria esses valores.
@@ -203,14 +206,12 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     [existingPayments]
   );
 
-  const isExempt =
-    entry.paymentStatus === 'Isento' ||
-    existingPayments.some((p) => p.status === 'Isento');
+  const isExempt = resolvedPaymentState.isExempt;
 
   const currentDueAmount = form.pricing.dueAmount;
   const teamFormationMode = resolveTeamFormationMode(event);
   const canFormTeamAtRegistration = teamFormationMode === 'registration' || teamFormationMode === 'registration_and_event';
-  const pendingAmount = isExempt ? 0 : Math.max(0, currentDueAmount - Math.max(totalSubmitted, totalPaid));
+  const pendingAmount = isExempt ? 0 : Math.max(0, Number((currentDueAmount - Math.max(totalSubmitted, totalPaid)).toFixed(2)));
   const isFullyPaid = isExempt || (currentDueAmount > 0 && totalPaid >= currentDueAmount);
   const hasExistingReceipt = existingPayments.some((p) => Boolean(p.receiptUrl));
   const isManualPaymentEvent = String(event.paymentType || 'manual').trim().toLowerCase() === 'manual';
@@ -456,32 +457,23 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
 
     setLocalPaymentsOverride(currentPayments);
 
-    const confirmedTotal = currentPayments
-      .filter((p) => p.status === 'Confirmado' || p.status === 'approved' || p.status === 'Pago')
-      .reduce((sum, p) => sum + (p.amount || 0), 0);
-
     const totalDue = currentSubmission.dueAmount ?? entry.dueAmount ?? form.pricing.dueAmount ?? 0;
+    const resolved = resolveEntryPaymentState(
+      { ...entry, ...currentSubmission, dueAmount: totalDue, payments: currentPayments },
+      { event, dueAmount: totalDue, paymentsOverride: currentPayments }
+    );
 
-    let nextPaymentStatus: TournamentEntry['paymentStatus'] = entry.paymentStatus;
-    if (newStatus === 'Isento') {
-      nextPaymentStatus = 'Isento';
-    } else if (newStatus === 'A devolver') {
-      nextPaymentStatus = 'A devolver';
-    } else if (newStatus === 'Devolvido') {
-      nextPaymentStatus = 'Devolvido';
-    } else if (newStatus === 'Confirmado') {
-      nextPaymentStatus = confirmedTotal >= totalDue || totalDue <= 0 ? 'Confirmado' : 'Pendente';
-    } else if (newStatus === 'Recusado') {
-      nextPaymentStatus = confirmedTotal > 0 ? 'Pendente' : 'Recusado';
-    } else {
-      nextPaymentStatus = 'Aguardando Confirmação';
-    }
+    const nextPaymentStatus: TournamentEntry['paymentStatus'] =
+      newStatus === 'A devolver' || newStatus === 'Devolvido'
+        ? newStatus
+        : resolved.paymentStatus;
 
     const updatedEntry: TournamentEntry = {
       ...entry,
       ...currentSubmission,
+      dueAmount: totalDue,
       payments: currentPayments,
-      paidAmount: confirmedTotal,
+      paidAmount: resolved.settledAmount,
       paymentStatus: nextPaymentStatus,
     };
 
@@ -523,34 +515,18 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     if (!isAdmin && (isPaymentConfirmed || isLegacyConfirmedPayment)) return;
 
     const updatedPayments = currentPayments.filter((_, index) => index !== paymentIndex);
-    const hasExplicitStatuses = updatedPayments.some((payment) => Boolean(payment.status));
-    const confirmedTotal = updatedPayments.reduce((sum, payment) => {
-      const isConfirmed = payment.status === 'Confirmado' || payment.status === 'approved' || payment.status === 'Pago';
-      const isLegacyConfirmed = !payment.status && !hasExplicitStatuses && (entry.paymentStatus === 'Confirmado' || entry.paymentStatus === 'Pago');
-      return sum + (isConfirmed || isLegacyConfirmed ? (payment.amount || 0) : 0);
-    }, 0);
-    const receiptPayments = updatedPayments.filter((payment) => Boolean(payment.receiptUrl));
-    const hasAwaitingReview = receiptPayments.some((payment) =>
-      ['pending', 'Aguardando Confirmação'].includes(String(payment.status)) ||
-      (!payment.status && entry.paymentStatus === 'Aguardando Confirmação')
-    );
-    const hasRejected = receiptPayments.some((payment) =>
-      ['rejected', 'Recusado', 'cancelled', 'Cancelado'].includes(String(payment.status))
-    );
     const dueAmount = currentSubmission.dueAmount ?? entry.dueAmount ?? form.pricing.dueAmount ?? 0;
-    const paymentStatus: TournamentEntry['paymentStatus'] = hasAwaitingReview
-      ? 'Aguardando Confirmação'
-      : hasRejected
-      ? 'Recusado'
-      : confirmedTotal >= dueAmount && dueAmount > 0
-      ? 'Confirmado'
-      : 'Pendente';
+    const resolved = resolveEntryPaymentState(
+      { ...entry, ...currentSubmission, dueAmount, payments: updatedPayments },
+      { event, dueAmount, paymentsOverride: updatedPayments }
+    );
     const updatedEntry: TournamentEntry = {
       ...entry,
       ...currentSubmission,
+      dueAmount,
       payments: updatedPayments,
-      paidAmount: confirmedTotal,
-      paymentStatus,
+      paidAmount: resolved.settledAmount,
+      paymentStatus: resolved.paymentStatus,
     };
 
     if (onSave) {
@@ -655,20 +631,27 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
               status: 'pending',
             },
           ];
+          const resolved = resolveEntryPaymentState(
+            { ...submission, dueAmount: form.pricing.dueAmount, payments: updatedPaymentsList },
+            { event, dueAmount: form.pricing.dueAmount, paymentsOverride: updatedPaymentsList }
+          );
           submission.payments = updatedPaymentsList;
-          submission.paidAmount = updatedPaymentsList.reduce((acc, p) => {
-            const isConfirmedPayment = p.status === 'Confirmado' || p.status === 'approved' || p.status === 'Pago';
-            return acc + (isConfirmedPayment ? (p.amount || 0) : 0);
-          }, 0);
+          submission.paidAmount = resolved.settledAmount;
           submission.dueAmount = form.pricing.dueAmount;
+          submission.paymentStatus = resolved.paymentStatus;
         } catch (fileErr) {
           console.warn('[EventRegistrationForm] Erro ao processar arquivo de comprovante:', fileErr);
         }
       } else {
         // Se não enviou novo comprovante (ex: edição mantendo os comprovantes já enviados)
+        const resolved = resolveEntryPaymentState(
+          { ...submission, dueAmount: form.pricing.dueAmount, payments: existingPayments },
+          { event, dueAmount: form.pricing.dueAmount, paymentsOverride: existingPayments }
+        );
         submission.payments = existingPayments;
-        submission.paidAmount = totalPaid;
+        submission.paidAmount = resolved.settledAmount;
         submission.dueAmount = form.pricing.dueAmount;
+        submission.paymentStatus = resolved.paymentStatus;
       }
 
       await onSave(submission);
@@ -800,10 +783,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   );
 
   const isConfirmedOrPaid =
-    entry.paymentStatus === 'Confirmado' ||
-    entry.paymentStatus === 'Pago' ||
-    entry.paymentStatus === 'Isento' ||
-    isExempt ||
+    resolvedPaymentState.isConfirmed ||
     (form.pricing.isFree && isPreRegistered) ||
     isFullyPaid;
 

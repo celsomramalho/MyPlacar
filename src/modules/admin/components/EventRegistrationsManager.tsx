@@ -17,6 +17,7 @@ import {
 } from '@modules/events/services/eventRegistrationPeriod';
 import { EventRegistrationForm } from '@modules/events/domain/registration';
 import { reconcileLegacyPendingPaymentAmounts } from '@modules/events/domain/registration/engine/pricingEngine';
+import { resolveEntryPaymentState } from '@modules/events/services/eventPaymentStats';
 import { createRegistrationCancellationRequest, getRegistrationCancellationRefundPercent, hasRegistrationReceiptAttachment } from '@modules/events/services/registrationCancellation';
 import { useUI } from '@modules/ui';
 import { CheckInStatusButton } from '@shared/components/CheckInStatusButton';
@@ -68,14 +69,18 @@ export const EventRegistrationsManager: React.FC<Props> = ({
     () => entries.filter((entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'),
     [entries],
   );
-  const hasReceipt = (entry: TournamentEntry) => Boolean(entry.payments?.some((payment) => payment.receiptUrl));
-  const isConfirmedEntry = (entry: TournamentEntry) =>
-    entry.paymentStatus === 'Confirmado' || entry.paymentStatus === 'Pago' || entry.paymentStatus === 'Isento' ||
-    ((event.registrationFee ?? 0) === 0 && (event.extraCategoryFee ?? 0) === 0 && entry.paymentStatus !== 'Cancelado');
+  const getResolvedPayment = (entry: TournamentEntry) => resolveEntryPaymentState(entry, { event });
+  const isConfirmedEntry = (entry: TournamentEntry) => getResolvedPayment(entry).isConfirmed;
+  const isAwaitingEntry = (entry: TournamentEntry) => {
+    const resolved = getResolvedPayment(entry);
+    if (resolved.isCancelled || resolved.isConfirmed) return false;
+    return resolved.hasAwaitingReview;
+  };
   const getRegistrationGroup = (entry: TournamentEntry): 'awaiting' | 'pre' | 'confirmed' | 'inactive' => {
-    if (entry.disabled || entry.paymentStatus === 'Cancelado') return 'inactive';
-    if (isConfirmedEntry(entry)) return 'confirmed';
-    return hasReceipt(entry) ? 'awaiting' : 'pre';
+    const resolved = getResolvedPayment(entry);
+    if (resolved.isCancelled) return 'inactive';
+    if (resolved.isConfirmed) return 'confirmed';
+    return resolved.hasAwaitingReview ? 'awaiting' : 'pre';
   };
   const registrationGroupOrder = ['awaiting', 'pre', 'confirmed', 'inactive'] as const;
   const registrationGroupPresentation = {
@@ -86,8 +91,8 @@ export const EventRegistrationsManager: React.FC<Props> = ({
   } as const;
   const registrationGroupCounts = {
     confirmed: activeRegistrationEntries.filter(isConfirmedEntry).length,
-    awaiting: activeRegistrationEntries.filter((entry) => !isConfirmedEntry(entry) && hasReceipt(entry)).length,
-    pre: activeRegistrationEntries.filter((entry) => !isConfirmedEntry(entry) && !hasReceipt(entry)).length,
+    awaiting: activeRegistrationEntries.filter(isAwaitingEntry).length,
+    pre: activeRegistrationEntries.filter((entry) => !isConfirmedEntry(entry) && !isAwaitingEntry(entry)).length,
     inactive: entries.filter((entry) => entry.disabled || entry.paymentStatus === 'Cancelado').length,
   };
 
@@ -103,8 +108,8 @@ export const EventRegistrationsManager: React.FC<Props> = ({
       if (registrationGroup === 'inactive') return entry.disabled || entry.paymentStatus === 'Cancelado';
       if (entry.disabled || entry.paymentStatus === 'Cancelado') return false;
       if (registrationGroup === 'confirmed') return isConfirmedEntry(entry);
-      if (registrationGroup === 'awaiting') return !isConfirmedEntry(entry) && hasReceipt(entry);
-      return !isConfirmedEntry(entry) && !hasReceipt(entry);
+      if (registrationGroup === 'awaiting') return isAwaitingEntry(entry);
+      return !isConfirmedEntry(entry) && !isAwaitingEntry(entry);
     });
     let matchingEntries = groupEntries;
     if (searchName.trim()) {
@@ -349,7 +354,7 @@ export const EventRegistrationsManager: React.FC<Props> = ({
     const map: Record<string, number> = {};
     (entries || []).forEach((e) => {
       if (e.disabled || e.paymentStatus === 'Cancelado') return;
-      const isPaid = isFreeEvent || e.paymentStatus === 'Confirmado' || e.paymentStatus === 'Pago' || e.paymentStatus === 'Isento';
+      const isPaid = resolveEntryPaymentState(e, { event }).isConfirmed;
       if (isPaid && e.categoryIds) {
         e.categoryIds.forEach((catId) => {
           map[catId] = (map[catId] || 0) + 1;
@@ -357,7 +362,7 @@ export const EventRegistrationsManager: React.FC<Props> = ({
       }
     });
     return map;
-  }, [entries, isFreeEvent]);
+  }, [entries, event]);
 
   // Estado para edição de um pagamento existente no histórico
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
@@ -1619,12 +1624,15 @@ export const EventRegistrationsManager: React.FC<Props> = ({
               const entryCategories = categories.filter((c) =>
                 entry.categoryIds?.includes(c.id)
               );
+              const resolvedPayment = getResolvedPayment(entry);
               const displayPayments = reconcileLegacyPendingPaymentAmounts(
                 entry.payments || [],
                 entry.dueAmount ?? event.registrationFee ?? 0
               );
-              const entryPaid = displayPayments.length
-                ? displayPayments.reduce((acc, payment) => acc + (payment.amount || 0), 0)
+              const entryPaid = resolvedPayment.hasAwaitingReview
+                ? resolvedPayment.submittedAmount
+                : displayPayments.length
+                ? resolvedPayment.settledAmount
                 : (entry.paidAmount ?? 0);
               const isExpanded = expandedRegistrationEmail === entry.email;
               const todayStr = getTodayDateStr();
@@ -1742,30 +1750,30 @@ export const EventRegistrationsManager: React.FC<Props> = ({
                         <div className="flex items-center gap-2 pt-0.5 flex-wrap">
                           <span
                             className={`inline-flex px-2 py-0.5 rounded-md text-[9px] font-bold ${
-                              entry.paymentStatus === 'Confirmado' || entry.paymentStatus === 'Pago' || (isFreeEvent && entry.paymentStatus !== 'Cancelado')
+                              resolvedPayment.paymentStatus === 'Confirmado' || resolvedPayment.paymentStatus === 'Pago' || (isFreeEvent && resolvedPayment.paymentStatus !== 'Cancelado')
                                 ? 'bg-emerald-100 text-emerald-700'
-                                : entry.paymentStatus === 'Isento'
+                                : resolvedPayment.paymentStatus === 'Isento'
                                 ? 'bg-blue-100 text-blue-700'
-                                : entry.paymentStatus === 'Aguardando Confirmação'
+                                : resolvedPayment.paymentStatus === 'Aguardando Confirmação'
                                 ? 'bg-amber-100 text-amber-800'
-                                : entry.paymentStatus === 'A devolver'
+                                : resolvedPayment.paymentStatus === 'A devolver'
                                 ? 'bg-purple-100 text-purple-800'
-                                : entry.paymentStatus === 'Devolvido'
+                                : resolvedPayment.paymentStatus === 'Devolvido'
                                 ? 'bg-zinc-200 text-zinc-700'
-                                : entry.paymentStatus === 'Recusado'
+                                : resolvedPayment.paymentStatus === 'Recusado'
                                 ? 'bg-rose-100 text-rose-700'
                                 : 'bg-slate-100 text-slate-700'
                             }`}
                           >
-                            {isFreeEvent && entry.paymentStatus !== 'Cancelado'
+                            {isFreeEvent && resolvedPayment.paymentStatus !== 'Cancelado'
                               ? 'Confirmado'
-                              : entry.paymentStatus === 'Pago'
+                              : resolvedPayment.paymentStatus === 'Pago'
                               ? 'Confirmado'
-                              : entry.paymentStatus === 'Aguardando Confirmação'
+                              : resolvedPayment.paymentStatus === 'Aguardando Confirmação'
                               ? 'A confirmar'
-                              : entry.paymentStatus === 'Recusado'
+                              : resolvedPayment.paymentStatus === 'Recusado'
                               ? 'Recusado'
-                              : entry.paymentStatus || 'Pendente'}
+                              : resolvedPayment.paymentStatus || 'Pendente'}
                           </span>
                           <span className="text-xs font-bold text-slate-600">
                             R$ {entryPaid.toFixed(2)}/{(entry.dueAmount ?? 0).toFixed(2)}

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { EventCategory, TournamentEvent } from '../../src/modules/events/types';
+import type { EventCategory, TournamentEvent, TournamentMatch, TournamentPair } from '../../src/modules/events/types';
 import {
   getDefaultCategoryClassificationView,
   getVisibleEventCategories,
   resolveActiveEventCategory,
 } from '../../src/modules/events/domain/access/categoryVisibility';
+import { getCategoryStatus } from '../../src/modules/events/domain/brackets';
 
 const makeCategory = (overrides: Partial<EventCategory> & Pick<EventCategory, 'id' | 'name' | 'priority'>): EventCategory => ({
   abbreviation: overrides.id.toUpperCase(),
@@ -70,5 +71,91 @@ describe('Visibilidade de categorias e classificação para atletas', () => {
 
     const rankingEvent = makeEvent({ eventType: 'Ranking' });
     expect(getDefaultCategoryClassificationView(rankingEvent, rankingEvent.categories![1])).toBe('entries');
+  });
+});
+
+describe('Status das categorias pelas partidas', () => {
+  const cat = makeCategory({ id: 'cat-1', name: 'Super 8 Fem D', priority: 1, startTime: '07:30' });
+  const otherCat = makeCategory({ id: 'cat-2', name: 'Super 8 Masc D', priority: 2, startTime: '08:30' });
+  const pairs: TournamentPair[] = [
+    {
+      id: 'pair-1',
+      categoryId: 'cat-1',
+      p1: { email: 'a@t.com', name: 'A', nickname: 'A', pin: 'A1', joinedAt: 0 },
+      p2: { email: 'b@t.com', name: 'B', nickname: 'B', pin: 'B1', joinedAt: 0 },
+    },
+    {
+      id: 'pair-2',
+      categoryId: 'cat-1',
+      p1: { email: 'c@t.com', name: 'C', nickname: 'C', pin: 'C1', joinedAt: 0 },
+      p2: { email: 'd@t.com', name: 'D', nickname: 'D', pin: 'D1', joinedAt: 0 },
+    },
+  ];
+
+  const makeMatch = (id: string, status: TournamentMatch['status'], categoryId = 'cat-1'): TournamentMatch => ({
+    id,
+    categoryId,
+    status,
+    pair1Id: 'pair-1',
+    pair2Id: 'pair-2',
+  });
+
+  it('retorna Aguardando quando não há partidas ou nenhuma partida foi finalizada', () => {
+    expect(getCategoryStatus([], pairs, cat)).toEqual({
+      code: 'waiting',
+      label: 'Aguardando',
+      totalMatches: 0,
+      finishedMatches: 0,
+    });
+
+    const waitingMatches = [
+      makeMatch('m1', 'waiting'),
+      makeMatch('m2', 'live'),
+      makeMatch('m3', 'finished', 'cat-2'),
+    ];
+    expect(getCategoryStatus(waitingMatches, pairs, cat)).toEqual({
+      code: 'waiting',
+      label: 'Aguardando',
+      totalMatches: 2,
+      finishedMatches: 0,
+    });
+  });
+
+  it('retorna Em andamento quando há pelo menos uma partida finalizada e restam partidas pendentes', () => {
+    const partialMatches = [
+      makeMatch('m1', 'finished'),
+      makeMatch('m2', 'waiting'),
+    ];
+    expect(getCategoryStatus(partialMatches, pairs, cat)).toEqual({
+      code: 'in_progress',
+      label: 'Em andamento',
+      totalMatches: 2,
+      finishedMatches: 1,
+    });
+  });
+
+  it('retorna Finalizada quando todas as partidas da categoria estão finalizadas', () => {
+    const allFinished = [
+      makeMatch('m1', 'finished'),
+      makeMatch('m2', 'finished'),
+      makeMatch('m3', 'waiting', otherCat.id),
+    ];
+    expect(getCategoryStatus(allFinished, pairs, cat)).toEqual({
+      code: 'finished',
+      label: 'Finalizada',
+      totalMatches: 2,
+      finishedMatches: 2,
+    });
+    expect(getCategoryStatus(allFinished, pairs, otherCat).code).toBe('waiting');
+  });
+
+  it('usa fallback de dupla quando partida legada não possui categoryId explícito', () => {
+    const legacyMatch: TournamentMatch = {
+      id: 'legacy-1',
+      status: 'finished',
+      pair1Id: 'pair-1',
+      pair2Id: 'pair-2',
+    };
+    expect(getCategoryStatus([legacyMatch], pairs, cat).code).toBe('finished');
   });
 });

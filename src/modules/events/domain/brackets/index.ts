@@ -40,8 +40,11 @@ export {
   getCategoryEntries,
   getCategoryMatches,
   getCategoryPairs,
+  getCategoryStatus,
   getMatchDateKey,
   sortMatchesByDateDesc,
+  type CategoryStatusCode,
+  type CategoryStatusInfo,
 } from './engine/categoryViewEngine';
 export { useCategoryBoard } from './hooks/useCategoryBoard';
 export { useTeamFormationActions } from './hooks/useTeamFormationActions';

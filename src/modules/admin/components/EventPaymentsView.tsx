@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, Eye, CheckCircle2, Search, X, Trash2, RotateCcw, AlertTriangle, ShieldCheck, Copy, Check, Share2, Upload, Loader2 } from 'lucide-react';
 import { formatRegistrationId, type PaymentItem, type TournamentEvent, type TournamentEntry, type PaymentStatus } from '@modules/events/types';
-import { getPaymentReviewStatus, type PaymentReviewStatus } from '@modules/events/services/eventPaymentStats';
+import {
+  getPaymentReviewStatus,
+  resolveEntryPaymentState,
+  type PaymentReviewStatus,
+} from '@modules/events/services/eventPaymentStats';
 import { calculateRegistrationPrice } from '@modules/events/domain/registration/engine/pricingEngine';
 import { getSearchInputStyles } from '@shared/utils/searchInputStyle';
 import { buildPixBrCode } from '@shared/utils/pixBrCode';
@@ -166,8 +170,9 @@ export const EventPaymentsView: React.FC<Props> = ({ event, onUpdateEvent }) => 
     const storedDue = entry.dueAmount ?? (event.registrationFee || 0);
     const entryDue = Math.max(storedDue, calculatedDue);
     const catStr = getCategoriesText(entry);
-    const isCancelled = Boolean(entry.disabled || entry.paymentStatus === 'Cancelado');
-    const isExempt = entry.paymentStatus === 'Isento' || entry.payments?.some((p) => p.status === 'Isento');
+    const resolvedEntryState = resolveEntryPaymentState(entry, { event, dueAmount: entryDue });
+    const isCancelled = resolvedEntryState.isCancelled;
+    const isExempt = resolvedEntryState.isExempt;
 
     if (isExempt && !isCancelled) {
       if (showEntry) exemptEntriesList.push(entry);
@@ -388,45 +393,49 @@ export const EventPaymentsView: React.FC<Props> = ({ event, onUpdateEvent }) => 
         }
 
         const dueAmount = entry.dueAmount ?? event.registrationFee ?? 0;
-        const paidAmount = payments.reduce(
-          (sum, p) => (p.status === 'Confirmado' || p.status === 'approved' || p.status === 'Pago' ? sum + (p.amount || 0) : sum),
-          0
-        );
 
-        let newPaymentStatus: PaymentStatus = entry.paymentStatus || 'Pendente';
         let disabled = entry.disabled;
         let disabledReason = entry.disabledReason;
 
-        if (pendingStatusChange.status === 'Isento') {
-          newPaymentStatus = 'Isento';
-        } else if (pendingStatusChange.status === 'A devolver') {
-          if (pendingStatusChange.isTotalRefund ?? true) {
-            newPaymentStatus = 'Cancelado';
-            disabled = true;
-            disabledReason = 'Cancelada - A devolver';
-          } else {
-            newPaymentStatus = paidAmount >= dueAmount && dueAmount > 0 ? 'Confirmado' : 'Pendente';
-          }
-        } else if (pendingStatusChange.status === 'Devolvido') {
-          if (disabled || entry.paymentStatus === 'Cancelado') {
-            newPaymentStatus = 'Cancelado';
-          } else {
-            newPaymentStatus = paidAmount >= dueAmount && dueAmount > 0 ? 'Confirmado' : 'Pendente';
-          }
-        } else if (pendingStatusChange.status === 'Confirmado') {
-          if (entry.paymentStatus === 'Cancelado') {
-            disabled = false;
-            disabledReason = '';
-          }
-          newPaymentStatus = paidAmount >= dueAmount && dueAmount > 0 ? 'Confirmado' : 'Pendente';
-        } else if (pendingStatusChange.status === 'Recusado') {
-          const hasConfirmed = payments.some((p) => p.status === 'Confirmado' || p.status === 'approved' || p.status === 'Pago');
-          newPaymentStatus = hasConfirmed ? 'Pendente' : 'Recusado';
-        } else if (pendingStatusChange.status === 'Aguardando Confirmação') {
-          newPaymentStatus = 'Aguardando Confirmação';
+        if (pendingStatusChange.status === 'A devolver' && (pendingStatusChange.isTotalRefund ?? true)) {
+          disabled = true;
+          disabledReason = 'Cancelada - A devolver';
+        } else if (pendingStatusChange.status === 'Confirmado' && entry.paymentStatus === 'Cancelado') {
+          disabled = false;
+          disabledReason = '';
         }
 
-        return { ...entry, payments, paidAmount, paymentStatus: newPaymentStatus, disabled, disabledReason };
+        const resolved = resolveEntryPaymentState(
+          {
+            ...entry,
+            dueAmount,
+            payments,
+            disabled,
+            paymentStatus:
+              pendingStatusChange.status === 'A devolver' && (pendingStatusChange.isTotalRefund ?? true)
+                ? 'Cancelado'
+                : pendingStatusChange.status === 'Confirmado' && entry.paymentStatus === 'Cancelado'
+                ? 'Pendente'
+                : entry.paymentStatus,
+          },
+          { event, dueAmount, paymentsOverride: payments }
+        );
+
+        let newPaymentStatus: PaymentStatus = resolved.paymentStatus;
+        if (pendingStatusChange.status === 'A devolver' && (pendingStatusChange.isTotalRefund ?? true)) {
+          newPaymentStatus = 'Cancelado';
+        } else if (pendingStatusChange.status === 'Devolvido' && (disabled || entry.paymentStatus === 'Cancelado')) {
+          newPaymentStatus = 'Cancelado';
+        }
+
+        return {
+          ...entry,
+          payments,
+          paidAmount: resolved.settledAmount,
+          paymentStatus: newPaymentStatus,
+          disabled,
+          disabledReason,
+        };
       }),
     });
     setPendingStatusChange(null);
@@ -443,22 +452,12 @@ export const EventPaymentsView: React.FC<Props> = ({ event, onUpdateEvent }) => 
             ? payment.id !== pendingReceiptDeletion.paymentId
             : index !== pendingReceiptDeletion.paymentIndex
         );
-        const paidAmount = payments.reduce(
-          (sum, p) => (p.status === 'Confirmado' || p.status === 'approved' || p.status === 'Pago' ? sum + (p.amount || 0) : sum),
-          0
-        );
-        const receiptPayments = payments.filter((payment) => Boolean(payment.receiptUrl));
-        const hasAwaitingReview = receiptPayments.some((p) => ['pending', 'Aguardando Confirmação'].includes(String(p.status)));
-        const hasRejected = receiptPayments.some((p) => ['rejected', 'Recusado', 'cancelled', 'Cancelado'].includes(String(p.status)));
         const dueAmount = entry.dueAmount ?? event.registrationFee ?? 0;
-        const paymentStatus = hasAwaitingReview
-          ? 'Aguardando Confirmação'
-          : hasRejected
-          ? 'Recusado'
-          : paidAmount >= dueAmount && dueAmount > 0
-          ? 'Confirmado'
-          : 'Pendente';
-        return { ...entry, payments, paidAmount, paymentStatus };
+        const resolved = resolveEntryPaymentState(
+          { ...entry, dueAmount, payments },
+          { event, dueAmount, paymentsOverride: payments }
+        );
+        return { ...entry, payments, paidAmount: resolved.settledAmount, paymentStatus: resolved.paymentStatus };
       }),
     });
     setPendingReceiptDeletion(null);

@@ -10,6 +10,7 @@
 
 import type { TournamentEntry, EventCategory, TournamentEvent } from '@modules/events/types';
 import type { CategoryVacancyResult } from '../types';
+import { resolveEntryPaymentState } from '@modules/events/services/eventPaymentStats';
 
 /**
  * Verifica se a categoria é mista (duplas mistas ou Super 8 misto).
@@ -259,10 +260,7 @@ export function buildCategoryConfirmedCountMap(
   const countMap: Record<string, number> = {};
   for (const entry of entries) {
     if (entry.disabled || entry.paymentStatus === 'Cancelado') continue;
-    const isConfirmed = isFreeEvent ||
-      entry.paymentStatus === 'Confirmado' ||
-      entry.paymentStatus === 'Pago' ||
-      entry.paymentStatus === 'Isento';
+    const isConfirmed = isFreeEvent || resolveEntryPaymentState(entry).isConfirmed;
     if (!isConfirmed) continue;
     for (const catId of entry.categoryIds || []) {
       countMap[catId] = (countMap[catId] || 0) + 1;

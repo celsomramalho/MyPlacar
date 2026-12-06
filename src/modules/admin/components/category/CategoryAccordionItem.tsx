@@ -2,9 +2,12 @@ import React from 'react';
 import { Users, Trophy, Swords, X, ChevronDown } from 'lucide-react';
 import { MarsIcon, VenusIcon } from '@shared/components/GenderIcons';
 import type { EventCategory } from '@modules/events/types';
+import type { CategoryStatusInfo } from '@modules/events/domain/brackets';
+import { CATEGORY_STATUS_STYLES } from '@modules/events/components/CategorySelectorCard';
 
 export interface CategoryAccordionItemProps {
   cat: EventCategory;
+  statusInfo: CategoryStatusInfo;
   isEditing: boolean;
   isSelectedCategory: boolean;
   isReadOnly: boolean;
@@ -21,6 +24,7 @@ export interface CategoryAccordionItemProps {
 
 export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
   cat,
+  statusInfo,
   isEditing,
   isSelectedCategory,
   isReadOnly,
@@ -34,15 +38,19 @@ export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
   onOpenPanel,
   onStartEdit,
 }) => {
+  const statusStyle = CATEGORY_STATUS_STYLES[statusInfo.code];
+
   return (
     <div
       onClick={() => onOpenPanel(cat.id, 'entries')}
-      className={`p-4 rounded-2xl border text-left transition-all space-y-3 w-full cursor-pointer ${
+      className={`p-4 rounded-2xl border-2 text-left transition-all space-y-3 w-full cursor-pointer ${
+        statusStyle.borderClass
+      } ${
         isEditing
-          ? 'border-emerald-500 bg-emerald-50 shadow-md scale-[1.01]'
+          ? 'bg-emerald-50 shadow-md scale-[1.01]'
           : isSelectedCategory
-          ? 'border-blue-400 bg-blue-50/30 shadow-sm'
-          : 'bg-white border-slate-100 hover:border-emerald-300 hover:shadow-sm shadow-sm'
+          ? 'bg-blue-50/30 shadow-sm'
+          : 'bg-white hover:shadow-sm shadow-sm'
       }`}
     >
       {/* Header */}
@@ -57,6 +65,18 @@ export const CategoryAccordionItem: React.FC<CategoryAccordionItemProps> = ({
               {cat.sportName || cat.sportId}
               {cat.abbreviation && ` · ${cat.abbreviation}`}
             </p>
+            {cat.startTime && (
+              <p className="text-[10px] text-emerald-600 font-bold mt-0.5">
+                Início: {cat.startTime}
+              </p>
+            )}
+            <div className="mt-1">
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-black leading-none ${statusStyle.badgeUnselectedClass}`}
+              >
+                {statusInfo.label}
+              </span>
+            </div>
           </div>
         </div>
 

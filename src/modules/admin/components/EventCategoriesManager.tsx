@@ -12,12 +12,14 @@ import {
   type CategoryPartnerInfo,
 } from '@modules/events/types';
 import {
+  getCategoryStatus,
   pairsSharePlayer,
   updatePlayoffProgression,
   useCategoryBoard,
   useMatchAdminActions,
   useTeamFormationActions,
 } from '@modules/events/domain/brackets';
+import { CategorySelectorCard } from '@modules/events/components/CategorySelectorCard';
 import { updateSuper8DuplasProgression } from '@modules/events/services/matchProgression';
 import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8Event, isSuper8DuplasEvent } from '@modules/events/services/eventTypeHelpers';
 import { eventNotificationService } from '@modules/events/services/eventNotificationService';
@@ -1400,25 +1402,18 @@ export const EventCategoriesManager: React.FC<Props> = ({
                 (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado' && entry.categoryIds?.includes(cat.id)
               ).length;
               const categoryLimit = cat.maxPlayers && cat.maxPlayers > 0 ? cat.maxPlayers : 8;
+              const statusInfo = getCategoryStatus(matches, pairs, cat);
               return (
-                <button
+                <CategorySelectorCard
                   key={cat.id}
-                  type="button"
+                  category={cat}
+                  statusInfo={statusInfo}
+                  isSelected={isSelected}
                   onClick={() => openCategoryPanel(cat.id, 'entries')}
-                  className={`min-h-[68px] rounded-xl border px-3 py-2.5 text-xs font-black transition-all active:scale-[0.98] flex flex-col items-center justify-center gap-1 ${
-                    isSelected
-                      ? 'border-slate-900 bg-slate-900 text-white shadow-md'
-                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <span className="leading-tight">{cat.name}</span>
-                  {cat.abbreviation && (
-                    <span className="leading-tight">[{cat.priority}]({cat.abbreviation})</span>
-                  )}
-                  <span className={`text-[11px] font-black ${isSelected ? 'text-emerald-300' : 'text-emerald-600'}`}>
-                    {inscritosCount} / {categoryLimit}
-                  </span>
-                </button>
+                  showPriority
+                  inscritosCount={inscritosCount}
+                  categoryLimit={categoryLimit}
+                />
               );
             })}
         </div>
@@ -1505,11 +1500,13 @@ export const EventCategoriesManager: React.FC<Props> = ({
             ).length;
             const isEditing = editingId === cat.id && isAdding;
             const isSelectedCategory = selectedCategoryId === cat.id;
+            const statusInfo = getCategoryStatus(matches, pairs, cat);
 
             return (
               <React.Fragment key={cat.id}>
                 <CategoryAccordionItem
                   cat={cat}
+                  statusInfo={statusInfo}
                   isEditing={isEditing}
                   isSelectedCategory={isSelectedCategory}
                   isReadOnly={isReadOnly}
