@@ -2,6 +2,8 @@ export {
   parseMatchSets,
   parseScoresFromMatch,
   isSetScoreComplete,
+  hasMatchScoreActivity,
+  getMatchFinishButtonLabel,
   type MatchSetCompletionRules,
 } from './engine/matchScoreEngine';
 export {

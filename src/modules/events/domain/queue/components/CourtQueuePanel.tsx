@@ -29,6 +29,7 @@ import { Clock, Hourglass, PowerOff, QrCode, RotateCw, X } from 'lucide-react';
 import { resolveCourtMinutes } from '../../rules/eventMatchRules';
 import { QRCodeSVG } from 'qrcode.react';
 import { buildPublicTvUrl } from '../../../services/publicTvUrl';
+import { isPrimaryAdminEmail } from '../../../services/eventAdminAccess';
 import { LazySportIcon } from '@shared/components/LazySportIcon';
 
 type ScreenOrientationWithLock = ScreenOrientation & {
@@ -325,6 +326,12 @@ export const CourtQueuePanel: React.FC<CourtQueuePanelProps> = ({
         subtitle={subtitle}
         compact={compact}
         onViewCourtBoard={() => setShowCourtBoard(true)}
+        courtsCount={event.courtsCount}
+        courtNames={event.courtNames}
+        queueMatchesPerCourt={event.queueMatchesPerCourt}
+        showCourtsConfig={!compact && Boolean(onUpdateEvent)}
+        canEditCourtsConfig={!isReadOnly && isPrimaryAdminEmail(adminEmail)}
+        onSaveCourtsConfig={actions.updateCourtsConfig}
       />
 
       {showCourtBoard && createPortal(

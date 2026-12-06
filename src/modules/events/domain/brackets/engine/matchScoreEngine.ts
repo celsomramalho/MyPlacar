@@ -111,3 +111,29 @@ export const parseMatchSets = (
 
   return { scores, setsWon1, setsWon2 };
 };
+
+/** Verifica se o placar já possui pontuação preenchida além de 0 x 0. */
+export const hasMatchScoreActivity = (scores: MatchSetScore[]): boolean =>
+  scores.some(
+    (s) =>
+      Number(s.p1 || 0) > 0 ||
+      Number(s.p2 || 0) > 0 ||
+      Boolean(s.gameP1 && s.gameP1 !== '0') ||
+      Boolean(s.gameP2 && s.gameP2 !== '0')
+  );
+
+/** Define o texto do botão de conclusão conforme o estado do placar. */
+export const getMatchFinishButtonLabel = ({
+  hasWinnerDefined,
+  hasScoreActivity,
+  isScoreCorrectionOpen = false,
+}: {
+  hasWinnerDefined: boolean;
+  hasScoreActivity: boolean;
+  isScoreCorrectionOpen?: boolean;
+}): string => {
+  if (hasWinnerDefined) {
+    return isScoreCorrectionOpen ? 'Salvar correção' : 'Finalizar partida';
+  }
+  return hasScoreActivity ? 'Em andamento' : 'Aguardando';
+};

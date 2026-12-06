@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trophy, Clock, Trash2, Calendar, Check, Wifi, Play, MapPin, RotateCcw, ArrowRightLeft, CircleDot, Dices, Loader2, RefreshCw, Watch } from 'lucide-react';
 import type { TournamentEvent, TournamentMatch, TournamentPair } from '../../types';
-import { getPhaseLabel, parseMatchSets, isSetScoreComplete } from '../../domain/brackets';
+import { getPhaseLabel, parseMatchSets, isSetScoreComplete, hasMatchScoreActivity, getMatchFinishButtonLabel } from '../../domain/brackets';
 import { resolveCourtMinutes, resolveMatchRules } from '../../domain/rules/eventMatchRules';
 import { formatWaitDuration } from '../../domain/queue/utils/formatWaitDuration';
 import { COURT_COLOR_PAIRS, COURT_TEAM_STYLES, getCourtColors } from '../../../../constants';
@@ -241,7 +241,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   }, [scores]);
 
   const canTapScore = canEditScore && (!!onUndoScore || !!onScoreChange);
-  const hasAnyScoreActivity = scores.some((score) => Number(score.p1 || 0) > 0 || Number(score.p2 || 0) > 0 || (score.gameP1 && score.gameP1 !== '0') || (score.gameP2 && score.gameP2 !== '0'));
+  const hasAnyScoreActivity = hasMatchScoreActivity(scores);
   const canDrawStartingServer = isOnCourt && canTapScore && isTennisOrBeach && !hasAnyScoreActivity;
 
   const resetCurrentMatch = () => {
@@ -486,11 +486,8 @@ export const MatchCard: React.FC<MatchCardProps> = ({
     applySetScore(setIdx, nextP1, nextP2);
   };
 
-  const isAnyScorePositive = scores.some(
-    (s) => (s.p1 !== null && Number(s.p1) > 0) || (s.p2 !== null && Number(s.p2) > 0) || (s.gameP1 && s.gameP1 !== '0') || (s.gameP2 && s.gameP2 !== '0')
-  );
   // Botão Undo permanece habilitado mesmo com vencedor (para permitir corrigir/voltar placar)
-  const canUndo = canTapScore && (hasUndoSteps || isAnyScorePositive);
+  const canUndo = canTapScore && (hasUndoSteps || hasAnyScoreActivity);
 
   // Detecta se algum set ativo está em tie-break
   // tieBreakAt é uma string no formato "X-Y" (ex: "6-6")
@@ -805,7 +802,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
               {isTennisOrBeach && onResetMatch && <button type="button" onClick={resetCurrentMatch} disabled={!canTapScore || isReadOnly} className={'min-w-[64px] h-9 px-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-600 flex items-center justify-center gap-1 disabled:opacity-40 ' + syncBorderClass(scoreSaveStatus)} title={'Zerar partida — ' + syncStatusLabel(scoreSaveStatus)}><RefreshCw size={13} /><span className="text-[9px] leading-tight font-black">0 x 0</span></button>}
               {isTennisOrBeach && canDrawStartingServer && <button type="button" onClick={drawStartingServer} disabled={isDrawingServer} className="min-w-[110px] h-9 px-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1 disabled:opacity-40" title="Sortear qual time inicia sacando">{isDrawingServer ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Dices size={14} className="text-yellow-300 shrink-0" />}<span className="text-[9px] leading-tight font-black text-center">{isDrawingServer ? `Time ${(drawPreview ?? 0) + 1} inicia sacando` : <>Sortear<br />sacador</>}</span></button>}
             </div>
-            {canTapScore && isAnyScorePositive ? (
+            {canTapScore && hasAnyScoreActivity ? (
               <button
                 type="button"
                 onClick={handleUndo}
@@ -957,7 +954,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
               {isTennisOrBeach && onResetMatch && <button type="button" onClick={resetCurrentMatch} disabled={!canTapScore || isReadOnly} className={'min-w-[64px] h-9 px-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-600 flex items-center justify-center gap-1 disabled:opacity-40 ' + syncBorderClass(scoreSaveStatus)} title={'Zerar partida — ' + syncStatusLabel(scoreSaveStatus)}><RefreshCw size={13} /><span className="text-[9px] leading-tight font-black">0 x 0</span></button>}
               {isTennisOrBeach && canDrawStartingServer && <button type="button" onClick={drawStartingServer} disabled={isDrawingServer} className="min-w-[110px] h-9 px-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1 disabled:opacity-40" title="Sortear qual time inicia sacando">{isDrawingServer ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Dices size={14} className="text-yellow-300 shrink-0" />}<span className="text-[9px] leading-tight font-black text-center">{isDrawingServer ? `Time ${(drawPreview ?? 0) + 1} inicia sacando` : <>Sortear<br />sacador</>}</span></button>}
             </div>
-            {canTapScore && isAnyScorePositive ? (
+            {canTapScore && hasAnyScoreActivity ? (
               <button
                 type="button"
                 onClick={handleUndo}
@@ -1093,7 +1090,11 @@ export const MatchCard: React.FC<MatchCardProps> = ({
                 }
               >
                 <Check size={14} />
-                {isScoreCorrectionOpen ? 'Salvar correção' : 'Finalizar partida'}
+                {getMatchFinishButtonLabel({
+                  hasWinnerDefined,
+                  hasScoreActivity: hasAnyScoreActivity,
+                  isScoreCorrectionOpen,
+                })}
               </button>
             )}
           </div>

@@ -59,6 +59,8 @@ export interface UseCourtMatchActionsResult {
   resetCourtMatch: (matchId: string) => Promise<void>;
   /** Zera a amostra de duração da fila sem apagar placares ou partidas. */
   resetDurationHistory: () => Promise<boolean>;
+  /** Atualiza quantidade, nomes das quadras e partidas exibidas por quadra, preservando partidas ao vivo e interdições renomeadas. */
+  updateCourtsConfig: (courtsCount: number, courtNames: string[], queueMatchesPerCourt: number) => Promise<{ ok: boolean; error?: string }>;
   /** Alterna o status de interdição de uma quadra */
   toggleInterdictCourt: (courtName: string) => Promise<void>;
   /** Alterna o congelamento manual de uma partida na fila */
@@ -195,6 +197,97 @@ export function useCourtMatchActions({
     if (!saved) onUpdateEvent?.(event);
     return saved;
   }, [event, isReadOnly, onUpdateEvent, persistToFirestore]);
+
+  const updateCourtsConfig = useCallback(
+    async (rawCourtsCount: number, rawCourtNames: string[], rawMatchesPerCourt: number) => {
+      if (isReadOnly) {
+        return { ok: false, error: 'Alterações desabilitadas neste modo de visualização.' };
+      }
+      const nextCount = Math.max(1, Math.floor(Number(rawCourtsCount) || 1));
+      const nextMatchesPerCourt = Math.max(1, Math.floor(Number(rawMatchesPerCourt) || 4));
+      const nextNames = Array.from({ length: nextCount }, (_, index) => {
+        const trimmed = (rawCourtNames[index] ?? '').trim();
+        return trimmed || `Quadra ${index + 1}`;
+      });
+
+      const normalizedSeen = new Set<string>();
+      for (const name of nextNames) {
+        const key = name.toLocaleLowerCase('pt-BR');
+        if (normalizedSeen.has(key)) {
+          return { ok: false, error: `Já existe uma quadra chamada "${name}". Use nomes diferentes.` };
+        }
+        normalizedSeen.add(key);
+      }
+
+      const oldCount = event.courtsCount ?? event.courtNames?.length ?? 0;
+      const oldNames =
+        event.courtNames && event.courtNames.length > 0
+          ? event.courtNames
+          : oldCount > 0
+          ? Array.from({ length: oldCount }, (_, index) => `Quadra ${index + 1}`)
+          : [];
+
+      const removedNames = new Set(oldNames.slice(nextCount));
+      if (removedNames.size > 0) {
+        const hasBusyRemovedCourt = (event.matches || []).some(
+          (m) => m.status === 'live' && m.court && removedNames.has(m.court)
+        );
+        if (hasBusyRemovedCourt) {
+          return { ok: false, error: 'Finalize ou libere a partida ao vivo antes de remover a quadra.' };
+        }
+      }
+
+      const renameMap = new Map<string, string>();
+      const sharedLength = Math.min(oldNames.length, nextNames.length);
+      for (let i = 0; i < sharedLength; i += 1) {
+        if (oldNames[i] && oldNames[i] !== nextNames[i]) {
+          renameMap.set(oldNames[i], nextNames[i]);
+        }
+      }
+
+      const nextMatches =
+        renameMap.size > 0
+          ? (event.matches || []).map((m) =>
+              m.court && renameMap.has(m.court) ? { ...m, court: renameMap.get(m.court)! } : m
+            )
+          : event.matches;
+      const matchesChanged = nextMatches !== event.matches;
+
+      const nextNamesSet = new Set(nextNames);
+      const currentInterdicted = event.interdictedCourts || [];
+      const nextInterdicted = currentInterdicted
+        .map((courtName) => renameMap.get(courtName) ?? courtName)
+        .filter((courtName) => nextNamesSet.has(courtName));
+      const interdictedChanged =
+        nextInterdicted.length !== currentInterdicted.length ||
+        nextInterdicted.some((courtName, idx) => courtName !== currentInterdicted[idx]);
+
+      const nextEvent: TournamentEvent = {
+        ...event,
+        courtsCount: nextCount,
+        courtNames: nextNames,
+        queueMatchesPerCourt: nextMatchesPerCourt,
+        ...(matchesChanged ? { matches: nextMatches } : {}),
+        ...(interdictedChanged ? { interdictedCourts: nextInterdicted } : {}),
+      };
+      onUpdateEvent?.(nextEvent);
+
+      const payload: Partial<FirebaseTournamentEvent> = {
+        courtsCount: nextCount,
+        courtNames: nextNames,
+        queueMatchesPerCourt: nextMatchesPerCourt,
+        ...(matchesChanged ? { matches: nextMatches } : {}),
+        ...(interdictedChanged ? { interdictedCourts: nextInterdicted } : {}),
+      };
+      const saved = await persistToFirestore(payload);
+      if (!saved) {
+        onUpdateEvent?.(event);
+        return { ok: false, error: 'Não foi possível salvar as quadras no Firebase. Tente novamente.' };
+      }
+      return { ok: true };
+    },
+    [event, isReadOnly, onUpdateEvent, persistToFirestore]
+  );
 
   // ─── Parsing de Sets ───────────────────────────────────────────────────────
 
@@ -674,6 +767,7 @@ export function useCourtMatchActions({
     finishCourtMatch,
     resetCourtMatch,
     resetDurationHistory,
+    updateCourtsConfig,
     toggleInterdictCourt,
     toggleFreezeMatch,
     handleScoreInputChange,

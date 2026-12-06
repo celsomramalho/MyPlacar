@@ -59,18 +59,29 @@ export default async function handler(req, res) {
   const { action, event, eventPin, adminEmail, adminPin: suppliedAdminPin, queue } = req.body || {};
 
   if (action === 'queue-update') {
-    const allowedKeys = new Set(['matches', 'interdictedCourts', 'queueDurationHistoryResetAt']);
+    const allowedKeys = new Set(['matches', 'interdictedCourts', 'queueDurationHistoryResetAt', 'courtsCount', 'courtNames', 'queueMatchesPerCourt']);
     const queueKeys = queue && typeof queue === 'object' && !Array.isArray(queue) ? Object.keys(queue) : [];
     const hasMatches = Array.isArray(queue?.matches);
     const hasInterdictedCourts = Array.isArray(queue?.interdictedCourts)
       && queue.interdictedCourts.every((court) => typeof court === 'string');
     const hasQueueDurationHistoryResetAt = typeof queue?.queueDurationHistoryResetAt === 'string'
       && Number.isFinite(Date.parse(queue.queueDurationHistoryResetAt));
+    const hasCourtsCount = typeof queue?.courtsCount === 'number'
+      && Number.isInteger(queue.courtsCount)
+      && queue.courtsCount >= 1;
+    const hasCourtNames = Array.isArray(queue?.courtNames)
+      && queue.courtNames.every((name) => typeof name === 'string');
+    const hasQueueMatchesPerCourt = typeof queue?.queueMatchesPerCourt === 'number'
+      && Number.isInteger(queue.queueMatchesPerCourt)
+      && queue.queueMatchesPerCourt >= 1;
     if (!eventPin || !adminEmail || !suppliedAdminPin || queueKeys.length === 0
       || queueKeys.some((key) => !allowedKeys.has(key))
       || (queue?.matches !== undefined && !hasMatches)
       || (queue?.interdictedCourts !== undefined && !hasInterdictedCourts)
-      || (queue?.queueDurationHistoryResetAt !== undefined && !hasQueueDurationHistoryResetAt)) {
+      || (queue?.queueDurationHistoryResetAt !== undefined && !hasQueueDurationHistoryResetAt)
+      || (queue?.courtsCount !== undefined && !hasCourtsCount)
+      || (queue?.courtNames !== undefined && !hasCourtNames)
+      || (queue?.queueMatchesPerCourt !== undefined && !hasQueueMatchesPerCourt)) {
       return res.status(400).json({ error: 'Dados da fila inválidos ou incompletos' });
     }
     try {
@@ -85,18 +96,24 @@ export default async function handler(req, res) {
       const userData = userSnap.exists ? userSnap.data() : null;
       const storedPin = String(userData?.pin || '').toUpperCase().trim();
       const isAdminUser = userData?.isAdmin === true || cleanEmail === 'celsomramalho@gmail.com';
+      const isUpdatingCourtConfig = queue?.courtsCount !== undefined
+        || queue?.courtNames !== undefined
+        || queue?.queueMatchesPerCourt !== undefined;
       const isActiveEventStaff = eventData?.active === true && storedPin === requestedPin && (
         (Array.isArray(eventData?.coAdminPins) && eventData.coAdminPins.some((pin) => String(pin).toUpperCase().trim() === requestedPin))
         || (Array.isArray(eventData?.helperPins) && eventData.helperPins.some((pin) => String(pin).toUpperCase().trim() === requestedPin))
         || (Array.isArray(eventData?.judgePins) && eventData.judgePins.some((pin) => String(pin).toUpperCase().trim() === requestedPin))
       );
-      if (!eventSnap.exists || !requestedPin || storedPin !== requestedPin || (!isAdminUser && !isActiveEventStaff)) {
+      if (!eventSnap.exists || !requestedPin || storedPin !== requestedPin || (!isAdminUser && !isActiveEventStaff) || (isUpdatingCourtConfig && !isAdminUser)) {
         return res.status(403).json({ error: 'Acesso negado: usuário sem permissão para gerenciar a fila deste evento' });
       }
       const queuePatch = {};
       if (hasMatches) queuePatch.matches = sanitize(queue.matches);
       if (hasInterdictedCourts) queuePatch.interdictedCourts = sanitize(queue.interdictedCourts);
       if (hasQueueDurationHistoryResetAt) queuePatch.queueDurationHistoryResetAt = sanitize(queue.queueDurationHistoryResetAt);
+      if (hasCourtsCount) queuePatch.courtsCount = queue.courtsCount;
+      if (hasCourtNames) queuePatch.courtNames = sanitize(queue.courtNames);
+      if (hasQueueMatchesPerCourt) queuePatch.queueMatchesPerCourt = queue.queueMatchesPerCourt;
       await eventSnap.ref.update(queuePatch);
       return res.status(200).json({ success: true });
     } catch (err) {

@@ -229,11 +229,32 @@ export const AdminEventsPanel: React.FC<AdminEventsPanelProps> = ({
     if (!db) return;
 
     return subscribeEventByPin(db, pin, (freshEvent) => {
-      if (!Array.isArray(freshEvent.matches)) return;
       setSelectedDashboardEvent((current) => {
         if (!current || current.pin !== pin) return current;
-        if (current.matches === freshEvent.matches) return current;
-        return { ...current, matches: freshEvent.matches };
+        const nextMatches = Array.isArray(freshEvent.matches) ? freshEvent.matches : current.matches;
+        const nextCourtsCount = freshEvent.courtsCount ?? current.courtsCount;
+        const nextCourtNames = Array.isArray(freshEvent.courtNames) ? freshEvent.courtNames : current.courtNames;
+        const nextQueueMatchesPerCourt = freshEvent.queueMatchesPerCourt ?? current.queueMatchesPerCourt;
+        const nextInterdictedCourts = Array.isArray(freshEvent.interdictedCourts)
+          ? freshEvent.interdictedCourts
+          : current.interdictedCourts;
+        if (
+          current.matches === nextMatches &&
+          current.courtsCount === nextCourtsCount &&
+          current.courtNames === nextCourtNames &&
+          current.queueMatchesPerCourt === nextQueueMatchesPerCourt &&
+          current.interdictedCourts === nextInterdictedCourts
+        ) {
+          return current;
+        }
+        return {
+          ...current,
+          matches: nextMatches,
+          courtsCount: nextCourtsCount,
+          courtNames: nextCourtNames,
+          queueMatchesPerCourt: nextQueueMatchesPerCourt,
+          interdictedCourts: nextInterdictedCourts,
+        };
       });
     });
   }, [selectedDashboardEvent?.pin]);

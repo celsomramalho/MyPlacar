@@ -32,6 +32,8 @@ import {
   pairHasSameParticipants,
   parseMatchSets,
   parseScoresFromMatch,
+  hasMatchScoreActivity,
+  getMatchFinishButtonLabel,
   updatePlayoffProgression,
 } from '../../src/modules/events/domain/brackets';
 
@@ -499,5 +501,56 @@ describe('B-T04 - Progressao de playoffs', () => {
     expect(final?.pair1Label).toBe('Ganhador 03');
     expect(third?.pair1Id).toBeUndefined();
     expect(third?.pair2Label).toBe('Perdedor 04');
+  });
+});
+
+describe('B-T05 - Estado do botao Finalizar partida conforme placar', () => {
+  it('retorna Aguardando enquanto placar estiver zerado ou vazio', () => {
+    expect(hasMatchScoreActivity([{ p1: null, p2: null }])).toBe(false);
+    expect(hasMatchScoreActivity([{ p1: 0, p2: 0, gameP1: '0', gameP2: '0' }])).toBe(false);
+
+    expect(
+      getMatchFinishButtonLabel({
+        hasWinnerDefined: false,
+        hasScoreActivity: hasMatchScoreActivity([{ p1: 0, p2: 0 }]),
+      })
+    ).toBe('Aguardando');
+  });
+
+  it('retorna Em andamento quando ha pontuacao parcial sem vencedor definido', () => {
+    const partialSet = [{ p1: 1, p2: 0 }];
+    expect(hasMatchScoreActivity(partialSet)).toBe(true);
+    expect(
+      getMatchFinishButtonLabel({
+        hasWinnerDefined: false,
+        hasScoreActivity: hasMatchScoreActivity(partialSet),
+      })
+    ).toBe('Em andamento');
+
+    const partialGame = [{ p1: 0, p2: 0, gameP1: '15', gameP2: '0' }];
+    expect(hasMatchScoreActivity(partialGame)).toBe(true);
+    expect(
+      getMatchFinishButtonLabel({
+        hasWinnerDefined: false,
+        hasScoreActivity: hasMatchScoreActivity(partialGame),
+      })
+    ).toBe('Em andamento');
+  });
+
+  it('mantem Finalizar partida e Salvar correcao quando houver vencedor definido', () => {
+    expect(
+      getMatchFinishButtonLabel({
+        hasWinnerDefined: true,
+        hasScoreActivity: true,
+      })
+    ).toBe('Finalizar partida');
+
+    expect(
+      getMatchFinishButtonLabel({
+        hasWinnerDefined: true,
+        hasScoreActivity: true,
+        isScoreCorrectionOpen: true,
+      })
+    ).toBe('Salvar correção');
   });
 });
