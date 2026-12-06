@@ -13,6 +13,7 @@ import type { TournamentEntry } from '@modules/events/types';
 import { CheckInStatusButton } from '@shared/components/CheckInStatusButton';
 import type { QueueCategoryColor } from '../utils/queueCategoryColors';
 import { formatWaitDuration } from '../utils/formatWaitDuration';
+import { resolveMatchTeamStyles } from '../../../../../constants';
 
 export interface QueueMatchCardProps {
   item: QueueMatchItem;
@@ -55,6 +56,7 @@ export const QueueMatchCard: React.FC<QueueMatchCardProps> = ({
     (score.gameP1 && score.gameP1 !== '0') || (score.gameP2 && score.gameP2 !== '0')
   );
   const isInterrupted = match.status === 'waiting' && savedScores.length > 0;
+  const { t1Style, t2Style } = resolveMatchTeamStyles(match.court, queueIndex, match.matchNumber);
 
   return (
     <div
@@ -235,7 +237,7 @@ export const QueueMatchCard: React.FC<QueueMatchCardProps> = ({
       {/* Nomes dos Times e placar retomável */}
       <div className="flex items-center justify-between gap-2 w-full">
       <div className="text-xs font-black text-slate-800 space-y-1 min-w-0 flex-1">
-        <p className="whitespace-nowrap truncate w-full flex items-center gap-1">
+        <p className={`whitespace-nowrap truncate w-full flex items-center gap-1 ${t1Style.nameText}`}>
           {match.pair1?.p1 && match.pair1?.p2 ? (
             [match.pair1.p1, match.pair1.p2].map((entry, index) => {
               const checked = isEntryCheckedIn?.(entry) ?? false;
@@ -252,7 +254,7 @@ export const QueueMatchCard: React.FC<QueueMatchCardProps> = ({
             </span>
           )}
         </p>
-        <p className="whitespace-nowrap truncate w-full flex items-center gap-1">
+        <p className={`whitespace-nowrap truncate w-full flex items-center gap-1 ${t2Style.nameText}`}>
           {match.pair2?.p1 && match.pair2?.p2 ? (
             [match.pair2.p1, match.pair2.p2].map((entry, index) => {
               const checked = isEntryCheckedIn?.(entry) ?? false;

@@ -24,6 +24,7 @@ import { getDb } from '@infra/firebase';
 import type { Firestore } from 'firebase/firestore';
 import type { FirebaseTournamentEvent } from '@infra/firebase/events';
 import { isWatchDevice } from '@shared/utils/device';
+import { buildAssignedCourtMatch } from '../engine/queueEngine';
 
 // ─── Tipos públicos do hook ───────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ export interface ParseMatchSetsResult {
 export interface UseCourtMatchActionsResult {
   saveStatusByMatch: Record<string, 'saved' | 'saving' | 'error'>;
   /** Vincula uma partida a uma quadra livre (status → live, startedAt definido) */
-  assignMatchToCourt: (matchId: string, courtName: string) => Promise<void>;
+  assignMatchToCourt: (matchId: string, courtName: string, options?: { initialStage?: 'warmup' | 'match' }) => Promise<void>;
   advanceCourtMatchStage: (matchId: string, stage: 'serve_draw' | 'match') => Promise<void>;
   startCourtWarmup: (matchId: string) => Promise<void>;
   decreaseCourtWarmup: (matchId: string, currentMinutes: number) => Promise<void>;
@@ -337,47 +338,18 @@ export function useCourtMatchActions({
   // ─── Ação: Vincular partida a uma quadra ───────────────────────────────────
 
   const assignMatchToCourt = useCallback(
-    async (matchId: string, courtName: string) => {
+    async (matchId: string, courtName: string, options?: { initialStage?: 'warmup' | 'match' }) => {
       if (isReadOnly) return;
       const nowIso = new Date().toISOString();
       const todayDate = new Date().toLocaleDateString('en-CA');
       const nextMatches = (event.matches || []).map((m) =>
         m.id !== matchId
           ? m
-          : {
-              ...m,
-              status: 'live' as const,
-              queueTimingTracked: true,
-              court: courtName,
-              frozen: false,
-              startedAt: m.startedAt || nowIso,
-              courtStartedAt: nowIso,
-              courtDurationMinutes: undefined,
-              warmupStartedAt: undefined,
-              warmupMinutesOverride: undefined,
-              courtStage: 'warmup' as const,
-              // Preserve the current serve rotation when resuming a scored match.
-              ...(() => {
-                const hasStartedScore = (m.scores || []).some((score) =>
-                  Number(score?.p1 || 0) > 0 || Number(score?.p2 || 0) > 0 ||
-                  (score?.gameP1 && score.gameP1 !== '0') || (score?.gameP2 && score.gameP2 !== '0')
-                ) || Boolean(m.result?.trim());
-                return hasStartedScore ? {
-                  servingOrderOffset: m.servingOrderOffset,
-                  initialServingOrderOffset: m.initialServingOrderOffset,
-                  initialServeOrderP1Reversed: m.initialServeOrderP1Reversed,
-                  initialServeOrderP2Reversed: m.initialServeOrderP2Reversed,
-                } : {
-                  servingOrderOffset: undefined,
-                  initialServingOrderOffset: undefined,
-                  initialServeOrderP1Reversed: undefined,
-                  initialServeOrderP2Reversed: undefined,
-                };
-              })(),
-              scoreStartedAt: undefined,
-              scoreFinishedAt: undefined,
-              matchDate: m.matchDate || todayDate,
-            }
+          : buildAssignedCourtMatch(m, courtName, {
+              initialStage: options?.initialStage,
+              nowIso,
+              todayDate,
+            })
       );
       await persistEventChanges(nextMatches, undefined, matchId);
     },

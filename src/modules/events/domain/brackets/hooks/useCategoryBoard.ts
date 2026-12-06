@@ -39,6 +39,7 @@ export interface UseCategoryBoardResult {
   categoryMatches: TournamentMatch[];
   pairsById: Record<string, TournamentPair>;
   orderedQueue: ReturnType<typeof calculateQueueState>['orderedQueue'];
+  freeCourts: string[];
   queuePosByMatchId: Map<string, number>;
   queueEstimatedWaitMinutesByMatchId: Map<string, number>;
   playerStandings: PlayerStanding[];
@@ -114,13 +115,23 @@ export function useCategoryBoard({
     [pairs, selectedCategory]
   );
 
-  const orderedQueue = useMemo(() => {
+  const queueState = useMemo(() => {
     try {
-      return calculateQueueState(event).orderedQueue;
+      return calculateQueueState(event);
     } catch {
-      return [];
+      return null;
     }
   }, [event]);
+
+  const orderedQueue = useMemo(
+    () => queueState?.orderedQueue ?? [],
+    [queueState]
+  );
+
+  const freeCourts = useMemo(
+    () => queueState?.freeCourts ?? [],
+    [queueState]
+  );
 
   const queuePosByMatchId = useMemo(() => {
     const map = new Map<string, number>();
@@ -353,6 +364,7 @@ export function useCategoryBoard({
     categoryMatches,
     pairsById,
     orderedQueue,
+    freeCourts,
     queuePosByMatchId,
     queueEstimatedWaitMinutesByMatchId,
     playerStandings,

@@ -28,6 +28,8 @@ import {
   calculateAverageMatchDuration,
 } from '../../src/modules/events/services/queueManager';
 import type { TournamentEvent, TournamentMatch, TournamentPair, EventCategory } from '../../src/modules/events/types';
+import { buildAssignedCourtMatch } from '../../src/modules/events/domain/queue';
+import { resolveMatchTeamStyles, COURT_TEAM_STYLES } from '../../src/constants';
 
 // ─── Helpers de Factory ──────────────────────────────────────────────────────
 
@@ -621,5 +623,86 @@ describe('Q-T15 – Evento sem quadras configuradas', () => {
     // Sem quadras livres, não há partidas green
     const greenItems = result.orderedQueue.filter(i => i.queueStatus === 'green');
     expect(greenItems).toHaveLength(0);
+  });
+});
+
+describe('Q-T16 – Cores dos times na fila e partidas', () => {
+  it('resolve estilos consistentes por índice na fila, número da partida e quadra', () => {
+    const first = resolveMatchTeamStyles(undefined, 0, 5);
+    expect(first.t1Style).toBe(COURT_TEAM_STYLES.azul);
+    expect(first.t2Style).toBe(COURT_TEAM_STYLES.vermelho);
+    expect(first.t1Style.nameText).toBe('text-[#0095ff]');
+    expect(first.t2Style.nameText).toBe('text-[#ff0055]');
+
+    const second = resolveMatchTeamStyles(undefined, 1, 5);
+    expect(second.t1Style).toBe(COURT_TEAM_STYLES.amarelo);
+    expect(second.t2Style).toBe(COURT_TEAM_STYLES.lilas);
+    expect(second.t1Style.nameText).toBe('text-yellow-600');
+    expect(second.t2Style.nameText).toBe('text-violet-600');
+
+    const court3 = resolveMatchTeamStyles('Quadra 3', 0, 1);
+    expect(court3.t1Style).toBe(COURT_TEAM_STYLES.laranja);
+    expect(court3.t2Style).toBe(COURT_TEAM_STYLES.verde);
+  });
+});
+
+describe('Q-T17 – Envio direto para quadra (Chamada imediata)', () => {
+  it('mantem etapa inicial warmup como padrao da fila', () => {
+    const match = makeMatch({ id: 'm1', status: 'waiting', frozen: true });
+    const assigned = buildAssignedCourtMatch(match, 'Quadra 2', {
+      nowIso: '2026-12-06T12:00:00.000Z',
+      todayDate: '2026-12-06',
+    });
+
+    expect(assigned.status).toBe('live');
+    expect(assigned.court).toBe('Quadra 2');
+    expect(assigned.courtStage).toBe('warmup');
+    expect(assigned.frozen).toBe(false);
+    expect(assigned.queueTimingTracked).toBe(true);
+    expect(assigned.startedAt).toBe('2026-12-06T12:00:00.000Z');
+    expect(assigned.courtStartedAt).toBe('2026-12-06T12:00:00.000Z');
+    expect(assigned.matchDate).toBe('2026-12-06');
+  });
+
+  it('pula aquecimento e sorteio quando initialStage for match (Etapa 3)', () => {
+    const match = makeMatch({
+      id: 'm2',
+      status: 'waiting',
+      startedAt: '2026-12-06T10:00:00.000Z',
+      matchDate: '2026-12-05',
+      servingOrderOffset: 1,
+    });
+    const assigned = buildAssignedCourtMatch(match, 'Quadra 1', {
+      initialStage: 'match',
+      nowIso: '2026-12-06T12:05:00.000Z',
+      todayDate: '2026-12-06',
+    });
+
+    expect(assigned.status).toBe('live');
+    expect(assigned.court).toBe('Quadra 1');
+    expect(assigned.courtStage).toBe('match');
+    expect(assigned.startedAt).toBe('2026-12-06T12:05:00.000Z');
+    expect(assigned.courtStartedAt).toBe('2026-12-06T12:05:00.000Z');
+    expect(assigned.matchDate).toBe('2026-12-05');
+    expect(assigned.servingOrderOffset).toBeUndefined();
+  });
+
+  it('preserva ordem de saque quando partida retomada ja possui placar', () => {
+    const match = makeMatch({
+      id: 'm3',
+      status: 'waiting',
+      scores: [{ p1: 2, p2: 1 }],
+      servingOrderOffset: 2,
+      initialServingOrderOffset: 0,
+    });
+    const assigned = buildAssignedCourtMatch(match, 'Quadra 3', {
+      initialStage: 'match',
+      nowIso: '2026-12-06T12:10:00.000Z',
+      todayDate: '2026-12-06',
+    });
+
+    expect(assigned.courtStage).toBe('match');
+    expect(assigned.servingOrderOffset).toBe(2);
+    expect(assigned.initialServingOrderOffset).toBe(0);
   });
 });

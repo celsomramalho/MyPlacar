@@ -76,7 +76,9 @@ export interface CategoryBoardPanelProps {
   totalSets: number;
   queuePosByMatchId: Map<string, number>;
   queueEstimatedWaitMinutesByMatchId: Map<string, number>;
+  freeCourts?: string[];
   scoreSaveStatusByMatchId?: Record<string, 'saved' | 'saving' | 'error'>;
+  onAssignMatchToCourt?: (matchId: string, courtName: string) => Promise<void>;
   onScoreChange: (matchId: string, setIndex: number, player: 'p1' | 'p2', rawVal: string) => void;
   onUndoScore?: (matchId: string, setIndex: number, p1Val: string, p2Val: string, gameP1?: string, gameP2?: string, servingOrderOffset?: number | null) => void;
   onServeSettingsChange?: (matchId: string, settings: Partial<Pick<TournamentMatch, 'servingOrderOffset' | 'serveOrderP1Reversed' | 'serveOrderP2Reversed'>>) => void;
@@ -145,7 +147,9 @@ export const CategoryBoardPanel: React.FC<CategoryBoardPanelProps> = ({
   totalSets,
   queuePosByMatchId,
   queueEstimatedWaitMinutesByMatchId,
+  freeCourts,
   scoreSaveStatusByMatchId,
+  onAssignMatchToCourt,
   onScoreChange,
   onUndoScore,
   onServeSettingsChange,
@@ -263,7 +267,9 @@ export const CategoryBoardPanel: React.FC<CategoryBoardPanelProps> = ({
           }
           queuePosByMatchId={queuePosByMatchId}
           queueEstimatedWaitMinutesByMatchId={queueEstimatedWaitMinutesByMatchId}
+          freeCourts={freeCourts}
           scoreSaveStatusByMatchId={scoreSaveStatusByMatchId}
+          onAssignMatchToCourt={onAssignMatchToCourt}
           onScoreChange={onScoreChange}
           onUndoScore={onUndoScore}
           onServeSettingsChange={onServeSettingsChange}

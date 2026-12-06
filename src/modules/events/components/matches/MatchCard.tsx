@@ -4,7 +4,7 @@ import type { TournamentEvent, TournamentMatch, TournamentPair } from '../../typ
 import { getPhaseLabel, parseMatchSets, isSetScoreComplete, hasMatchScoreActivity, getMatchFinishButtonLabel } from '../../domain/brackets';
 import { resolveCourtMinutes, resolveMatchRules } from '../../domain/rules/eventMatchRules';
 import { formatWaitDuration } from '../../domain/queue/utils/formatWaitDuration';
-import { COURT_COLOR_PAIRS, COURT_TEAM_STYLES, getCourtColors } from '../../../../constants';
+import { resolveMatchTeamStyles } from '../../../../constants';
 
 type LegacyScoreChangeHandler = (matchId: string, player: 'p1' | 'p2', value: string) => void;
 type SetScoreChangeHandler = (
@@ -50,6 +50,7 @@ export interface MatchCardProps {
   onReopenMatch?: (matchId: string) => void;
   onDeleteMatch?: (matchId: string) => void;
   onStartLiveMatch?: (match: TournamentMatch, pair1: TournamentPair, pair2: TournamentPair) => void;
+  onImmediateCall?: (match: TournamentMatch) => void;
   onOpenWatchMode?: () => void;
 }
 
@@ -72,9 +73,27 @@ const MatchCourtTimer: React.FC<{ startedAt?: string; averageMinutes?: number }>
   return <span title="Tempo total de ocupação da quadra" className={'inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-black tabular-nums whitespace-nowrap ' + (overtime ? 'border-rose-300 bg-rose-100 text-rose-800' : 'border-amber-300 bg-amber-100 text-amber-900')}><Clock size={11} />{time}{averageMinutes !== undefined && <span className="font-sans text-[9px] opacity-75">(~{averageMinutes}m)</span>}</span>;
 };
 
-const MatchQueueForecast: React.FC<{ minutes?: number }> = ({ minutes }) => {
+const MatchQueueForecast: React.FC<{ minutes?: number; onImmediateCall?: () => void }> = ({ minutes, onImmediateCall }) => {
   if (minutes === undefined) return <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-bold text-slate-500 whitespace-nowrap"><Clock size={11} />Previsão indisponível</span>;
-  if (minutes === 0) return <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-800 whitespace-nowrap"><Play size={10} fill="currentColor" />Chamada imediata</span>;
+  if (minutes === 0) {
+    if (onImmediateCall) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onImmediateCall();
+          }}
+          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100 hover:bg-emerald-200 active:scale-95 px-2 py-1 text-[10px] font-black text-emerald-800 whitespace-nowrap cursor-pointer transition-all shadow-2xs"
+          title="Enviar esta partida para uma quadra disponível"
+        >
+          <Play size={10} fill="currentColor" />
+          Chamada imediata
+        </button>
+      );
+    }
+    return <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-100 px-2 py-1 text-[10px] font-black text-emerald-800 whitespace-nowrap"><Play size={10} fill="currentColor" />Chamada imediata</span>;
+  }
   return <span title={'Previsão de chamada em aproximadamente ' + minutes + ' minutos'} className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-sky-100 px-2 py-1 text-[10px] font-black text-sky-800 whitespace-nowrap"><Clock size={11} />Previsão: em ~{minutes} min (~{formatWaitDuration(minutes)})</span>;
 };
 
@@ -121,6 +140,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   onReopenMatch,
   onDeleteMatch,
   onStartLiveMatch,
+  onImmediateCall,
   onOpenWatchMode,
 }) => {
   const getPair = (pairId?: string, embedded?: TournamentPair): TournamentPair | undefined => {
@@ -183,18 +203,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({
   // Cores dos times:
   // Se a partida foi para a quadra no gerenciar filas (match.court definido) -> usa as cores da quadra
   // Se não foi para a quadra -> intercala os pares de cores de COURT_COLOR_PAIRS
-  const courtColors = match.court
-    ? getCourtColors(match.court)
-    : COURT_COLOR_PAIRS[
-        (colorIndex !== undefined
-          ? Math.abs(colorIndex)
-          : match.matchNumber
-          ? Math.max(0, match.matchNumber - 1)
-          : 0) % COURT_COLOR_PAIRS.length
-      ];
-
-  const t1Style = COURT_TEAM_STYLES[courtColors.p1Color] || COURT_TEAM_STYLES.azul;
-  const t2Style = COURT_TEAM_STYLES[courtColors.p2Color] || COURT_TEAM_STYLES.vermelho;
+  const { t1Style, t2Style } = resolveMatchTeamStyles(match.court, colorIndex, match.matchNumber);
 
   // Dados de Sets e Pontuações
   const completionRules = { isTotalGamesSet, tieBreak, tieBreakAt };
@@ -242,7 +251,13 @@ export const MatchCard: React.FC<MatchCardProps> = ({
 
   const canTapScore = canEditScore && (!!onUndoScore || !!onScoreChange);
   const hasAnyScoreActivity = hasMatchScoreActivity(scores);
-  const canDrawStartingServer = isOnCourt && canTapScore && isTennisOrBeach && !hasAnyScoreActivity;
+  const canDrawStartingServer =
+    isOnCourt &&
+    canTapScore &&
+    isTennisOrBeach &&
+    !hasAnyScoreActivity &&
+    match.courtStage !== 'match' &&
+    match.servingOrderOffset === undefined;
 
   const resetCurrentMatch = () => {
     if (!onResetMatch || !canTapScore || isReadOnly) return;
@@ -797,39 +812,39 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           </div>
 
           {/* Linha central: label set1 + botão undo */}
-          <div className="flex items-center gap-1 px-1 py-0.5">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 py-0.5">
+            <div className="flex items-center gap-1 shrink-0">
               {isTennisOrBeach && onResetMatch && <button type="button" onClick={resetCurrentMatch} disabled={!canTapScore || isReadOnly} className={'min-w-[64px] h-9 px-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-600 flex items-center justify-center gap-1 disabled:opacity-40 ' + syncBorderClass(scoreSaveStatus)} title={'Zerar partida — ' + syncStatusLabel(scoreSaveStatus)}><RefreshCw size={13} /><span className="text-[9px] leading-tight font-black">0 x 0</span></button>}
               {isTennisOrBeach && canDrawStartingServer && <button type="button" onClick={drawStartingServer} disabled={isDrawingServer} className="min-w-[110px] h-9 px-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1 disabled:opacity-40" title="Sortear qual time inicia sacando">{isDrawingServer ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Dices size={14} className="text-yellow-300 shrink-0" />}<span className="text-[9px] leading-tight font-black text-center">{isDrawingServer ? `Time ${(drawPreview ?? 0) + 1} inicia sacando` : <>Sortear<br />sacador</>}</span></button>}
-            </div>
-            {canTapScore && hasAnyScoreActivity ? (
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={!canUndo}
-                className={`h-8 px-1.5 rounded-xl border flex items-center justify-center gap-1 transition-all active:scale-90 ${
-                  canUndo
-                    ? 'bg-amber-50 border border-amber-300 text-amber-600 hover:bg-amber-100 hover:border-amber-400 hover:text-amber-700 shadow-sm cursor-pointer'
-                    : 'bg-slate-50 border border-slate-200 text-slate-300 cursor-not-allowed'
-                }`}
-                title={canUndo ? 'Voltar' : 'Nenhum ponto para desfazer'}
-              >
-                <RotateCcw size={14} />
-                <span className="text-[9px] font-black">Voltar</span>
-              </button>
-            ) : (
-              <div />
-            )}
-            <div className="flex-1 min-w-0 flex justify-center px-1">{isLive && isOnCourt ? <MatchCourtTimer startedAt={match.courtStartedAt || match.startedAt} averageMinutes={resolveCourtMinutes(sportRules).courtMinutes} /> : isWaiting ? <MatchQueueForecast minutes={estimatedWaitMinutes} /> : null}</div>
-            <div className="flex items-center gap-1 w-9 sm:w-10 justify-center">
-              {tieBreakSetFlags[0] && (
-                <span className="text-[9px] font-black text-amber-600 animate-pulse leading-none">TB</span>
+              {canTapScore && hasAnyScoreActivity && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  className={`h-8 px-1.5 rounded-xl border flex items-center justify-center gap-1 transition-all active:scale-90 ${
+                    canUndo
+                      ? 'bg-amber-50 border border-amber-300 text-amber-600 hover:bg-amber-100 hover:border-amber-400 hover:text-amber-700 shadow-sm cursor-pointer'
+                      : 'bg-slate-50 border border-slate-200 text-slate-300 cursor-not-allowed'
+                  }`}
+                  title={canUndo ? 'Voltar' : 'Nenhum ponto para desfazer'}
+                >
+                  <RotateCcw size={14} />
+                  <span className="text-[9px] font-black">Voltar</span>
+                </button>
               )}
-              <span className="text-[10px] sm:text-xs font-bold text-slate-400">
-                set1
-              </span>
             </div>
-            {isOnCourt && isTennisOrBeach && <span className="w-9 sm:w-10 text-center text-[10px] sm:text-xs font-bold text-[#b7ff3c]">game</span>}
+            <div className="flex-1 min-w-fit flex justify-center px-1">{isLive && isOnCourt ? <MatchCourtTimer startedAt={match.courtStartedAt || match.startedAt} averageMinutes={resolveCourtMinutes(sportRules).courtMinutes} /> : isWaiting ? <MatchQueueForecast minutes={estimatedWaitMinutes} onImmediateCall={!isReadOnly && canManage && onImmediateCall ? () => onImmediateCall(match) : undefined} /> : null}</div>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <div className="flex items-center gap-1 w-9 sm:w-10 justify-center">
+                {tieBreakSetFlags[0] && (
+                  <span className="text-[9px] font-black text-amber-600 animate-pulse leading-none">TB</span>
+                )}
+                <span className="text-[10px] sm:text-xs font-bold text-slate-400">
+                  set1
+                </span>
+              </div>
+              {isOnCourt && isTennisOrBeach && <span className="w-9 sm:w-10 text-center text-[10px] sm:text-xs font-bold text-[#b7ff3c]">game</span>}
+            </div>
           </div>
 
           {/* Equipe 2 — clique fora do input incrementa +1 */}
@@ -949,31 +964,29 @@ export const MatchCard: React.FC<MatchCardProps> = ({
           </div>
 
           {/* Labels dos sets + botão undo */}
-          <div className="flex items-center gap-1 px-1 py-0.5">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 py-0.5">
+            <div className="flex items-center gap-1 shrink-0">
               {isTennisOrBeach && onResetMatch && <button type="button" onClick={resetCurrentMatch} disabled={!canTapScore || isReadOnly} className={'min-w-[64px] h-9 px-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 text-red-600 flex items-center justify-center gap-1 disabled:opacity-40 ' + syncBorderClass(scoreSaveStatus)} title={'Zerar partida — ' + syncStatusLabel(scoreSaveStatus)}><RefreshCw size={13} /><span className="text-[9px] leading-tight font-black">0 x 0</span></button>}
               {isTennisOrBeach && canDrawStartingServer && <button type="button" onClick={drawStartingServer} disabled={isDrawingServer} className="min-w-[110px] h-9 px-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm flex items-center justify-center gap-1 disabled:opacity-40" title="Sortear qual time inicia sacando">{isDrawingServer ? <Loader2 size={14} className="animate-spin shrink-0" /> : <Dices size={14} className="text-yellow-300 shrink-0" />}<span className="text-[9px] leading-tight font-black text-center">{isDrawingServer ? `Time ${(drawPreview ?? 0) + 1} inicia sacando` : <>Sortear<br />sacador</>}</span></button>}
+              {canTapScore && hasAnyScoreActivity && (
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  className={`h-8 px-1.5 rounded-xl border flex items-center justify-center gap-1 transition-all active:scale-90 ${
+                    canUndo
+                      ? 'bg-amber-50 border border-amber-300 text-amber-600 hover:bg-amber-100 hover:border-amber-400 hover:text-amber-700 shadow-sm cursor-pointer'
+                      : 'bg-slate-50 border border-slate-200 text-slate-300 cursor-not-allowed'
+                  }`}
+                  title={canUndo ? 'Voltar' : 'Nenhum ponto para desfazer'}
+                >
+                  <RotateCcw size={14} />
+                  <span className="text-[9px] font-black">Voltar</span>
+                </button>
+              )}
             </div>
-            {canTapScore && hasAnyScoreActivity ? (
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={!canUndo}
-                className={`h-8 px-1.5 rounded-xl border flex items-center justify-center gap-1 transition-all active:scale-90 ${
-                  canUndo
-                    ? 'bg-amber-50 border border-amber-300 text-amber-600 hover:bg-amber-100 hover:border-amber-400 hover:text-amber-700 shadow-sm cursor-pointer'
-                    : 'bg-slate-50 border border-slate-200 text-slate-300 cursor-not-allowed'
-                }`}
-                title={canUndo ? 'Voltar' : 'Nenhum ponto para desfazer'}
-              >
-                <RotateCcw size={14} />
-                <span className="text-[9px] font-black">Voltar</span>
-              </button>
-            ) : (
-              <div />
-            )}
-            <div className="flex-1 min-w-0 flex justify-center px-1">{isLive && isOnCourt ? <MatchCourtTimer startedAt={match.courtStartedAt || match.startedAt} averageMinutes={resolveCourtMinutes(sportRules).courtMinutes} /> : isWaiting ? <MatchQueueForecast minutes={estimatedWaitMinutes} /> : null}</div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex-1 min-w-fit flex justify-center px-1">{isLive && isOnCourt ? <MatchCourtTimer startedAt={match.courtStartedAt || match.startedAt} averageMinutes={resolveCourtMinutes(sportRules).courtMinutes} /> : isWaiting ? <MatchQueueForecast minutes={estimatedWaitMinutes} onImmediateCall={!isReadOnly && canManage && onImmediateCall ? () => onImmediateCall(match) : undefined} /> : null}</div>
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
               <span className="w-5" />
               {scores.map((_, setIdx) => (
                 <div

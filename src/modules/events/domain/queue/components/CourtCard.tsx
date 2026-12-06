@@ -349,7 +349,7 @@ export const CourtCard: React.FC<CourtCardProps> = ({
   }, [scores]);
 
   const canTapScore = !isReadOnly && Boolean(activeMatch);
-  const canDrawStartingServer = canTapScore && (courtStage === 'serve_draw' || !hasAnyScoreActivity);
+  const canDrawStartingServer = canTapScore && (courtStage === 'serve_draw' || (!hasAnyScoreActivity && activeMatch?.courtStage !== 'match'));
 
   // Determina se já há um vencedor definido pelo placar
   const setsToWin = Math.ceil(totalSets / 2);

@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { Sparkles, FileText, Trash2, Upload, Clock, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Sparkles, FileText, Trash2, Upload, Clock, CheckCircle2, ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { EventCategory, TournamentEvent, TournamentMatch, TournamentPair } from '@modules/events/types';
 import { MatchCard } from '@modules/events/components/matches/MatchCard';
 import { RankingMatchImportModal } from './RankingMatchImportModal';
 import { ParticipantSearchInput } from '@modules/events/components/ParticipantSearchInput';
-import { filterMatchesBySearch, sortMatchesByDateDesc } from '@modules/events/domain/brackets';
+import { filterMatchesBySearch, getPhaseLabel, sortMatchesByDateDesc } from '@modules/events/domain/brackets';
+import { getPairDisplayName } from '@modules/events/domain/queue';
 import { resolveMatchRules } from '@modules/events/domain/rules/eventMatchRules';
 
 export interface CategoryMatchesTabProps {
@@ -20,7 +21,9 @@ export interface CategoryMatchesTabProps {
   allCategoryFinished: boolean;
   queuePosByMatchId?: Map<string, number>;
   queueEstimatedWaitMinutesByMatchId?: Map<string, number>;
+  freeCourts?: string[];
   scoreSaveStatusByMatchId?: Record<string, 'saved' | 'saving' | 'error'>;
+  onAssignMatchToCourt?: (matchId: string, courtName: string) => Promise<void>;
   onScoreChange: (matchId: string, setIndex: number, player: 'p1' | 'p2', rawVal: string) => void;
   onUndoScore?: (matchId: string, setIndex: number, p1Val: string, p2Val: string, gameP1?: string, gameP2?: string, servingOrderOffset?: number | null) => void;
   onServeSettingsChange?: (matchId: string, settings: Partial<Pick<TournamentMatch, 'servingOrderOffset' | 'serveOrderP1Reversed' | 'serveOrderP2Reversed'>>) => void;
@@ -48,7 +51,9 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
   allCategoryFinished,
   queuePosByMatchId,
   queueEstimatedWaitMinutesByMatchId,
+  freeCourts = [],
   scoreSaveStatusByMatchId,
+  onAssignMatchToCourt,
   onScoreChange,
   onUndoScore,
   onServeSettingsChange,
@@ -66,6 +71,8 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'status' | 'phase'>('status');
   const [isFinishedOpen, setIsFinishedOpen] = useState(true);
+  const [courtSelectMatch, setCourtSelectMatch] = useState<TournamentMatch | null>(null);
+  const [isAssigningCourt, setIsAssigningCourt] = useState(false);
 
   const getMatchNumber = (match: TournamentMatch) => match.matchNumber || Number(match.matchCode?.match(/\d+/)?.[0]) || 0;
   const getRoundNumber = (match: TournamentMatch) => Number(match.phase?.match(/rodada(\d+)/i)?.[1]) || 0;
@@ -215,6 +222,11 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
       onFinishMatch={onFinishMatch}
       onReopenMatch={onReopenMatch}
       onDeleteMatch={onDeleteMatch}
+      onImmediateCall={
+        !isReadOnly && onAssignMatchToCourt && freeCourts.length > 0
+          ? (selectedMatch) => setCourtSelectMatch(selectedMatch)
+          : undefined
+      }
     />
     );
   };
@@ -597,6 +609,94 @@ export const CategoryMatchesTab: React.FC<CategoryMatchesTabProps> = ({
         </div>
       )}
       {isImportOpen && <RankingMatchImportModal event={event} category={category} onClose={() => setIsImportOpen(false)} onImport={onImportMatches}/>}
+      {courtSelectMatch && onAssignMatchToCourt && (() => {
+        const pair1 = courtSelectMatch.pair1 || (courtSelectMatch.pair1Id ? pairsById[courtSelectMatch.pair1Id] : undefined);
+        const pair2 = courtSelectMatch.pair2 || (courtSelectMatch.pair2Id ? pairsById[courtSelectMatch.pair2Id] : undefined);
+        const matchCode = courtSelectMatch.matchCode || String(courtSelectMatch.matchNumber || 1).padStart(2, '0');
+        const phaseLabel = courtSelectMatch.phase ? getPhaseLabel(courtSelectMatch.phase) || courtSelectMatch.phase : '';
+        const pair1Name = getPairDisplayName(pair1, courtSelectMatch.pair1Label || 'A definir');
+        const pair2Name = getPairDisplayName(pair2, courtSelectMatch.pair2Label || 'A definir');
+
+        const handleSelectCourt = async (courtName: string) => {
+          if (isAssigningCourt) return;
+          setIsAssigningCourt(true);
+          try {
+            await onAssignMatchToCourt(courtSelectMatch.id, courtName);
+            setCourtSelectMatch(null);
+          } finally {
+            setIsAssigningCourt(false);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-[100] bg-slate-950/50 p-4 flex items-center justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Selecionar quadra disponível"
+            onClick={() => {
+              if (!isAssigningCourt) setCourtSelectMatch(null);
+            }}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white shadow-2xl border border-slate-100 overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-800">
+                    Enviar para quadra
+                  </h3>
+                  <p className="text-xs font-bold text-slate-500 mt-0.5 truncate">
+                    [{matchCode}]{phaseLabel ? ` [${phaseLabel}]` : ''} · {pair1Name} vs {pair2Name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isAssigningCourt}
+                  onClick={() => setCourtSelectMatch(null)}
+                  className="p-1.5 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-700 cursor-pointer disabled:opacity-40"
+                  aria-label="Fechar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3">
+                {freeCourts.length === 0 ? (
+                  <p className="text-xs font-bold text-slate-500 text-center py-3">
+                    Nenhuma quadra livre disponível no momento.
+                  </p>
+                ) : (
+                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                    {freeCourts.map((courtName) => (
+                      <button
+                        key={courtName}
+                        type="button"
+                        disabled={isAssigningCourt}
+                        onClick={() => void handleSelectCourt(courtName)}
+                        className="w-full text-left px-4 py-3 text-xs font-black text-slate-800 hover:bg-emerald-50 hover:text-emerald-800 transition-colors border-b border-slate-100 last:border-b-0 flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                        <span>{courtName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isAssigningCourt}
+                  onClick={() => setCourtSelectMatch(null)}
+                  className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 text-xs font-black text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 };

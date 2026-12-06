@@ -17,6 +17,7 @@ export type {
 
 // Engine puro (sem React, sem Firebase)
 export {
+  buildAssignedCourtMatch,
   calculateQueueState,
   calculateAverageMatchDuration,
   getPairDisplayName,

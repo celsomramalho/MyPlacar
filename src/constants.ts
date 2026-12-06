@@ -131,7 +131,7 @@ export const COURT_COLOR_PAIRS = [
 
 export const COURT_TEAM_STYLES: Record<
   string,
-  { bar: string; input: string; text: string; subText: string; wonInput: string }
+  { bar: string; input: string; text: string; subText: string; wonInput: string; nameText: string }
 > = {
   azul: {
     bar: 'bg-[#0095ff] text-white',
@@ -139,6 +139,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-[#0095ff]',
   },
   vermelho: {
     bar: 'bg-[#ff0055] text-white',
@@ -146,6 +147,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-[#ff0055]',
   },
   amarelo: {
     bar: 'bg-yellow-400 text-slate-900',
@@ -153,6 +155,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-slate-900',
     subText: 'text-slate-700',
+    nameText: 'text-yellow-600',
   },
   lilas: {
     bar: 'bg-violet-500 text-white',
@@ -160,6 +163,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-violet-600',
   },
   laranja: {
     bar: 'bg-orange-500 text-white',
@@ -167,6 +171,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-orange-600',
   },
   verde: {
     bar: 'bg-emerald-500 text-white',
@@ -174,6 +179,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-emerald-600',
   },
   marrom: {
     bar: 'bg-amber-800 text-white',
@@ -181,6 +187,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-amber-800',
   },
   roxo: {
     bar: 'bg-purple-600 text-white',
@@ -188,6 +195,7 @@ export const COURT_TEAM_STYLES: Record<
     wonInput: 'bg-[#22c55e] text-white border-2 border-black',
     text: 'text-white',
     subText: 'text-white/80',
+    nameText: 'text-purple-600',
   },
 };
 
@@ -203,5 +211,23 @@ export const getCourtColors = (courtNameOrIndex: string | number): { p1Color: st
   }
   const colorIndex = Math.max(0, (courtNum - 1) % COURT_COLOR_PAIRS.length);
   return COURT_COLOR_PAIRS[colorIndex];
+};
+
+/** Resolve os estilos de cor de Time 1 e Time 2 a partir da quadra, índice na lista ou número da partida. */
+export const resolveMatchTeamStyles = (court?: string, colorIndex?: number, matchNumber?: number) => {
+  const courtColors = court
+    ? getCourtColors(court)
+    : COURT_COLOR_PAIRS[
+        (colorIndex !== undefined
+          ? Math.abs(colorIndex)
+          : matchNumber
+          ? Math.max(0, matchNumber - 1)
+          : 0) % COURT_COLOR_PAIRS.length
+      ];
+
+  return {
+    t1Style: COURT_TEAM_STYLES[courtColors.p1Color] || COURT_TEAM_STYLES.azul,
+    t2Style: COURT_TEAM_STYLES[courtColors.p2Color] || COURT_TEAM_STYLES.vermelho,
+  };
 };
 

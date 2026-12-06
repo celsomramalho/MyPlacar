@@ -671,3 +671,61 @@ export function calculateQueueState(event: TournamentEvent): QueueCalculationRes
     nextCourtFreeTimeStr,
   };
 }
+
+/**
+ * Monta o próximo estado da partida ao vinculá-la a uma quadra livre.
+ * Permite iniciar no aquecimento (`warmup`, padrão da fila) ou direto na etapa 3 (`match`).
+ */
+export function buildAssignedCourtMatch(
+  match: TournamentMatch,
+  courtName: string,
+  options: {
+    initialStage?: 'warmup' | 'match';
+    nowIso?: string;
+    todayDate?: string;
+  } = {}
+): TournamentMatch {
+  const initialStage = options.initialStage ?? 'warmup';
+  const nowIso = options.nowIso ?? new Date().toISOString();
+  const todayDate = options.todayDate ?? new Date().toLocaleDateString('en-CA');
+  const hasStartedScore =
+    (match.scores || []).some(
+      (score) =>
+        Number(score?.p1 || 0) > 0 ||
+        Number(score?.p2 || 0) > 0 ||
+        Boolean(score?.gameP1 && score.gameP1 !== '0') ||
+        Boolean(score?.gameP2 && score.gameP2 !== '0')
+    ) || Boolean(match.result?.trim());
+
+  const serveFields = hasStartedScore
+    ? {
+        servingOrderOffset: match.servingOrderOffset,
+        initialServingOrderOffset: match.initialServingOrderOffset,
+        initialServeOrderP1Reversed: match.initialServeOrderP1Reversed,
+        initialServeOrderP2Reversed: match.initialServeOrderP2Reversed,
+      }
+    : {
+        servingOrderOffset: undefined,
+        initialServingOrderOffset: undefined,
+        initialServeOrderP1Reversed: undefined,
+        initialServeOrderP2Reversed: undefined,
+      };
+
+  return {
+    ...match,
+    status: 'live' as const,
+    queueTimingTracked: true,
+    court: courtName,
+    frozen: false,
+    startedAt: initialStage === 'match' ? nowIso : match.startedAt || nowIso,
+    courtStartedAt: nowIso,
+    courtDurationMinutes: undefined,
+    warmupStartedAt: undefined,
+    warmupMinutesOverride: undefined,
+    courtStage: initialStage,
+    ...serveFields,
+    scoreStartedAt: undefined,
+    scoreFinishedAt: undefined,
+    matchDate: match.matchDate || todayDate,
+  };
+}

@@ -19,6 +19,7 @@ import {
   useMatchAdminActions,
   useTeamFormationActions,
 } from '@modules/events/domain/brackets';
+import { useCourtMatchActions } from '@modules/events/domain/queue';
 import { CategorySelectorCard } from '@modules/events/components/CategorySelectorCard';
 import { updateSuper8DuplasProgression } from '@modules/events/services/matchProgression';
 import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8Event, isSuper8DuplasEvent } from '@modules/events/services/eventTypeHelpers';
@@ -376,6 +377,7 @@ export const EventCategoriesManager: React.FC<Props> = ({
     categoryMatches,
     categoryPairs,
     pairsById,
+    freeCourts,
     queuePosByMatchId,
     queueEstimatedWaitMinutesByMatchId,
     playerStandings,
@@ -526,6 +528,21 @@ export const EventCategoriesManager: React.FC<Props> = ({
     onUpdateEvent,
     setSelectedTeamIds,
     setModalConfig,
+  });
+
+  const { assignMatchToCourt } = useCourtMatchActions({
+    event,
+    isReadOnly: Boolean(isReadOnly),
+    onUpdateEvent,
+    adminEmail,
+    adminPin,
+    onSaveError: (err) => {
+      setModalConfig({
+        title: 'Erro ao enviar para quadra',
+        message: err.message || 'Não foi possível enviar a partida para a quadra.',
+        onConfirm: () => setModalConfig(null),
+      });
+    },
   });
 
   const handleSaveExpandedEntry = async (
@@ -1636,7 +1653,9 @@ export const EventCategoriesManager: React.FC<Props> = ({
                     totalSets={totalSets}
                     queuePosByMatchId={queuePosByMatchId}
                     queueEstimatedWaitMinutesByMatchId={queueEstimatedWaitMinutesByMatchId}
+                    freeCourts={freeCourts}
                     scoreSaveStatusByMatchId={scoreSaveStatusByMatchId}
+                    onAssignMatchToCourt={(matchId, courtName) => assignMatchToCourt(matchId, courtName, { initialStage: 'match' })}
                     onScoreChange={handleScoreInputChange}
                     onUndoScore={handleScoreUndoChange}
                     onServeSettingsChange={handleServeSettingsChange}
