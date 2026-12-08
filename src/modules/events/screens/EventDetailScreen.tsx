@@ -103,6 +103,7 @@ import {
   filterMatchesBySearch,
   filterPairsBySearch,
   findPairForEntry,
+  getActiveCategoryPairs,
   getCategoryEntries,
   getCategoryMatches,
   getCategoryPairs,
@@ -1861,10 +1862,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   // Inscritos ativos na categoria ativa (no lado do atleta, oculta inscrições canceladas/desabilitadas)
   const categoryEntries = useMemo(
-    () =>
-      getCategoryEntries(entries, activeCategory).filter(
-        (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
-      ),
+    () => getCategoryEntries(entries, activeCategory, { activeOnly: true }),
     [entries, activeCategory]
   );
 
@@ -2026,9 +2024,7 @@ export const EventDetailScreen: React.FC<Props> = ({
       });
 
       if (isIndividualScoreCategory(category, event) && canUseSuper8Predictor(event, category, isSevenGamesFormat)) {
-        const categoryEntries = getCategoryEntries(entries, category).filter(
-          (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
-        );
+        const categoryEntries = getCategoryEntries(entries, category, { activeOnly: true });
         if (categoryMatches.length === 0 && categoryEntries.length === 8) return true;
         const standingsOptions = resolveIndividualStandingsOptions(category, event);
         return calculateSuper8Prediction({
@@ -2043,12 +2039,14 @@ export const EventDetailScreen: React.FC<Props> = ({
       }
 
       if (!isIndividualScoreCategory(category, event) && canUseSuper8FixedTeamPredictor(event, category, isSevenGamesFormat)) {
-        const categoryTeams = getCategoryPairs(eventPairs, category, { includeEntryCategoryFallback: false });
+        const categoryAllEntries = entries.filter((entry) => entry.categoryIds?.includes(category.id));
+        const categoryTeams = getActiveCategoryPairs(eventPairs, category, categoryAllEntries, { includeEntryCategoryFallback: false });
         if (categoryMatches.length === 0 && categoryTeams.length === 8) return true;
         return calculateSuper8FixedTeamPrediction({
           teams: categoryTeams,
           matches: categoryMatches,
           pairsById,
+          entries: categoryAllEntries,
           isSevenGamesFormat,
           seedKey: `${event.pin}:${category.id}:premium-banner`,
           runPodiumSimulations: false,
@@ -3354,9 +3352,10 @@ export const EventDetailScreen: React.FC<Props> = ({
                           <Super8FixedTeamsPredictionPanel
                             event={event}
                             category={activeCategory}
-                            teams={categoryPairs}
+                            teams={getActiveCategoryPairs(event.pairs || [], activeCategory, entries, { includeEntryCategoryFallback: false })}
                             matches={categoryMatches}
                             pairsById={pairsMap}
+                            entries={entries.filter((entry) => entry.categoryIds?.includes(activeCategory.id))}
                             standings={standingsData.teamStandings}
                             isSevenGamesFormat={isSevenGamesPredictorFormat}
                             enabled={canViewSuper8FixedTeamPredictions}

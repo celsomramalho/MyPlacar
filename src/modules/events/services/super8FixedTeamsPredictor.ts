@@ -1,4 +1,12 @@
-import type { EventCategory, Super8PredictorSettings, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
+import {
+  isActiveTournamentEntry,
+  type EventCategory,
+  type Super8PredictorSettings,
+  type TournamentEntry,
+  type TournamentEvent,
+  type TournamentMatch,
+  type TournamentPair,
+} from '../types';
 import { calculateSuper8FixedTeamStandings } from '../domain/brackets/engine/bracketProgressionEngine';
 import { parseScoresFromMatch } from './matchProgression';
 import {
@@ -66,11 +74,47 @@ interface FixedTeamPredictorInput {
   teams: TournamentPair[];
   matches: TournamentMatch[];
   pairsById: Record<string, TournamentPair>;
+  entries?: TournamentEntry[];
   isSevenGamesFormat: boolean;
   seedKey: string;
   runPodiumSimulations?: boolean;
   predictorSettings?: Partial<Super8PredictorSettings>;
 }
+
+const normalizeEmail = (value?: string) => (value || '').trim().toLowerCase();
+const normalizePin = (value?: string) => (value || '').trim().toUpperCase();
+
+const filterActiveTeams = (teams: TournamentPair[], entries?: TournamentEntry[]): TournamentPair[] => {
+  const activeEmails = new Set<string>();
+  const activePins = new Set<string>();
+  const inactiveOnlyEmails = new Set<string>();
+  const inactiveOnlyPins = new Set<string>();
+
+  (entries || []).filter(isActiveTournamentEntry).forEach((entry) => {
+    const email = normalizeEmail(entry.email);
+    const pin = normalizePin(entry.pin);
+    if (email) activeEmails.add(email);
+    if (pin) activePins.add(pin);
+  });
+
+  (entries || []).filter((entry) => !isActiveTournamentEntry(entry)).forEach((entry) => {
+    const email = normalizeEmail(entry.email);
+    const pin = normalizePin(entry.pin);
+    if (email && !activeEmails.has(email)) inactiveOnlyEmails.add(email);
+    if (pin && !activePins.has(pin)) inactiveOnlyPins.add(pin);
+  });
+
+  const isPlayerActive = (player?: Partial<TournamentEntry> | null): boolean => {
+    if (!isActiveTournamentEntry(player)) return false;
+    const email = normalizeEmail(player?.email);
+    const pin = normalizePin(player?.pin);
+    if (email && inactiveOnlyEmails.has(email)) return false;
+    if (pin && inactiveOnlyPins.has(pin)) return false;
+    return true;
+  };
+
+  return teams.filter((pair) => isPlayerActive(pair.p1) && isPlayerActive(pair.p2));
+};
 
 const teamWinProbability = (pair1Id: string, pair2Id: string, ratings: Map<string, TeamRating>, settings: Super8PredictorSettings) => {
   const team1 = ratings.get(pair1Id)!;
@@ -164,14 +208,16 @@ export const calculateSuper8FixedTeamPrediction = ({
   teams,
   matches,
   pairsById,
+  entries,
   isSevenGamesFormat,
   seedKey,
   runPodiumSimulations = true,
   predictorSettings,
 }: FixedTeamPredictorInput): Super8FixedTeamPrediction => {
-  if (!isSevenGamesFormat || teams.length !== 8 || matches.length !== 28) return ineligibleResult();
+  const activeTeams = filterActiveTeams(teams, entries);
+  if (!isSevenGamesFormat || activeTeams.length !== 8 || matches.length !== 28) return ineligibleResult();
   const settings = resolveSuper8PredictorSettings(predictorSettings);
-  const teamIds = teams.map((team) => team.id);
+  const teamIds = activeTeams.map((team) => team.id);
   if (new Set(teamIds).size !== 8 || teamIds.some((id) => !id)) return ineligibleResult();
 
   const matchups: TeamMatchup[] = [];
@@ -201,7 +247,7 @@ export const calculateSuper8FixedTeamPrediction = ({
     }
   }
 
-  const ratings = createTeamRatings(teams, settings);
+  const ratings = createTeamRatings(activeTeams, settings);
   const completed = matchups.filter(({ match }) => match.status === 'finished');
   completed.forEach(({ match, pair1, pair2 }) => {
     updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), ratings, settings);
@@ -228,7 +274,7 @@ export const calculateSuper8FixedTeamPrediction = ({
       simulatedMatches.push(makeSimulationMatch(matchup, games1, games2, winner));
     }
 
-    calculateSuper8FixedTeamStandings(teams, simulatedMatches).forEach((standing) => {
+    calculateSuper8FixedTeamStandings(activeTeams, simulatedMatches).forEach((standing) => {
       if (standing.rank <= 3) podiumCounts.set(standing.pair.id, (podiumCounts.get(standing.pair.id) || 0) + 1);
     });
   }
@@ -263,7 +309,7 @@ export const calculateSuper8FixedTeamPrediction = ({
   const matchReview: Super8FixedTeamMatchReview[] = [];
   if (completed.length === 28) {
     for (let round = 1; round <= 7; round += 1) {
-      const beforeRoundRatings = createTeamRatings(teams, settings);
+      const beforeRoundRatings = createTeamRatings(activeTeams, settings);
       const earlierMatches = matchups.filter((matchup) => matchup.round < round);
       earlierMatches.forEach(({ match, pair1, pair2 }) => {
         updateTeamRatings(pair1.id, pair2.id, getActualWinner(match), beforeRoundRatings, settings);

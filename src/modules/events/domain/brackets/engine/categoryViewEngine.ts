@@ -1,5 +1,5 @@
 import type { EventCategory, TournamentEntry, TournamentMatch, TournamentPair } from '@modules/events/types';
-import { deduplicateTournamentEntries } from '@modules/events/types';
+import { deduplicateTournamentEntries, isActiveTournamentEntry } from '@modules/events/types';
 import type { CategoryMatchFilterOptions, CategoryPairFilterOptions } from '../types';
 
 const normalizeEmail = (value?: string) => (value || '').toLowerCase().trim();
@@ -7,10 +7,15 @@ const normalizePin = (value?: string) => (value || '').toUpperCase().trim();
 
 export const getCategoryEntries = (
   entries: TournamentEntry[],
-  category?: Pick<EventCategory, 'id'> | null
+  category?: Pick<EventCategory, 'id'> | null,
+  options: { activeOnly?: boolean } = {}
 ): TournamentEntry[] => {
   if (!category) return [];
-  const filtered = entries.filter((entry) => entry.categoryIds?.includes(category.id));
+  const filtered = entries.filter(
+    (entry) =>
+      entry.categoryIds?.includes(category.id) &&
+      (!options.activeOnly || isActiveTournamentEntry(entry))
+  );
   return deduplicateTournamentEntries(filtered);
 };
 
@@ -28,6 +33,46 @@ export const getCategoryPairs = (
         !pair.categoryId &&
         (pair.p1.categoryIds?.includes(category.id) || pair.p2.categoryIds?.includes(category.id)))
   );
+};
+
+export const getActiveCategoryPairs = (
+  pairs: TournamentPair[],
+  category?: Pick<EventCategory, 'id'> | null,
+  entries: TournamentEntry[] = [],
+  options: CategoryPairFilterOptions = {}
+): TournamentPair[] => {
+  const categoryPairs = getCategoryPairs(pairs, category, options);
+  if (!category || categoryPairs.length === 0) return categoryPairs;
+
+  const categoryEntries = entries.filter((entry) => entry.categoryIds?.includes(category.id));
+  const activeEmails = new Set<string>();
+  const activePins = new Set<string>();
+  categoryEntries.filter(isActiveTournamentEntry).forEach((entry) => {
+    const email = normalizeEmail(entry.email);
+    const pin = normalizePin(entry.pin);
+    if (email) activeEmails.add(email);
+    if (pin) activePins.add(pin);
+  });
+
+  const inactiveOnlyEmails = new Set<string>();
+  const inactiveOnlyPins = new Set<string>();
+  categoryEntries.filter((entry) => !isActiveTournamentEntry(entry)).forEach((entry) => {
+    const email = normalizeEmail(entry.email);
+    const pin = normalizePin(entry.pin);
+    if (email && !activeEmails.has(email)) inactiveOnlyEmails.add(email);
+    if (pin && !activePins.has(pin)) inactiveOnlyPins.add(pin);
+  });
+
+  const isPlayerActive = (player?: Partial<TournamentEntry> | null): boolean => {
+    if (!isActiveTournamentEntry(player)) return false;
+    const email = normalizeEmail(player?.email);
+    const pin = normalizePin(player?.pin);
+    if (email && inactiveOnlyEmails.has(email)) return false;
+    if (pin && inactiveOnlyPins.has(pin)) return false;
+    return true;
+  };
+
+  return categoryPairs.filter((pair) => isPlayerActive(pair.p1) && isPlayerActive(pair.p2));
 };
 
 export const getCategoryMatches = (

@@ -1,13 +1,14 @@
 import React, { useMemo } from 'react';
 import { ChevronDown, Sparkles, Star, Trophy } from 'lucide-react';
-import type {
-  EventCategory,
-  PlayerStanding,
-  Super8StandingsOptions,
-  TournamentEntry,
-  TournamentMatch,
-  TournamentPair,
-  TournamentEvent,
+import {
+  isActiveTournamentEntry,
+  type EventCategory,
+  type PlayerStanding,
+  type Super8StandingsOptions,
+  type TournamentEntry,
+  type TournamentMatch,
+  type TournamentPair,
+  type TournamentEvent,
 } from '../types';
 import { calculateSuper8Prediction, canUseSuper8Predictor, getPredictorEntryKey } from '../services/super8Predictor';
 
@@ -132,7 +133,9 @@ export const Super8PredictionPanel: React.FC<Props> = ({
     );
   }
 
-  const orderedStandings = [...standings].sort((a, b) => {
+  const orderedStandings = [...standings]
+    .filter((standing) => isActiveTournamentEntry(standing.entry))
+    .sort((a, b) => {
     if (a.rank !== undefined && b.rank !== undefined && a.rank !== b.rank) return a.rank - b.rank;
     if (a.rank !== undefined && b.rank === undefined) return -1;
     if (a.rank === undefined && b.rank !== undefined) return 1;

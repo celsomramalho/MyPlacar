@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Sparkles, Star, Trophy } from 'lucide-react';
-import type { EventCategory, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
+import type { EventCategory, TournamentEntry, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
 import type { TeamStanding } from '../domain/brackets';
 import {
   calculateSuper8FixedTeamPrediction,
@@ -13,6 +13,7 @@ interface Props {
   teams: TournamentPair[];
   matches: TournamentMatch[];
   pairsById: Record<string, TournamentPair>;
+  entries?: TournamentEntry[];
   standings: TeamStanding[];
   isSevenGamesFormat: boolean;
   enabled: boolean;
@@ -66,6 +67,7 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
   teams,
   matches,
   pairsById,
+  entries,
   standings,
   isSevenGamesFormat,
   enabled,
@@ -79,16 +81,19 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
       teams,
       matches,
       pairsById,
+      entries,
       isSevenGamesFormat,
       seedKey: `${event.pin || event.name}:${category.id}:fixed-teams`,
       predictorSettings: event.super8PredictorSettings && 'fixed' in event.super8PredictorSettings
         ? event.super8PredictorSettings.fixed
         : event.super8PredictorSettings,
     });
-  }, [enabled, event, category, teams, matches, pairsById, isSevenGamesFormat]);
+  }, [enabled, event, category, teams, matches, pairsById, entries, isSevenGamesFormat]);
 
   const ranks = useMemo(() => new Map(standings.map((standing) => [standing.pair.id, standing.rank])), [standings]);
-  const orderedStandings = [...standings].sort((a, b) => a.rank - b.rank || a.pair.id.localeCompare(b.pair.id));
+  const orderedStandings = [...standings]
+    .filter((standing) => !result?.eligible || result.podiumChanceByTeam.has(standing.pair.id))
+    .sort((a, b) => a.rank - b.rank || a.pair.id.localeCompare(b.pair.id));
 
   if (!enabled) {
     return (

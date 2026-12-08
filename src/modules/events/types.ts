@@ -595,6 +595,12 @@ export const getNextRegistrationId = (
 };
 
 /**
+ * Indica se uma inscrição está ativa (não desativada e não cancelada).
+ */
+export const isActiveTournamentEntry = (entry?: Partial<TournamentEntry> | null): boolean =>
+  Boolean(entry && !entry.disabled && entry.paymentStatus !== 'Cancelado');
+
+/**
  * Remove duplicatas de inscrições do evento (em memória), garantindo
  * unicidade por e-mail ou PIN fixo/real.
  * Nota: NUNCA usar registrationId para deduplicar, pois se dois atletas

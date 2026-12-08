@@ -41,6 +41,7 @@ export {
   filterPairsBySearch,
   filterMatchesBySearch,
   findPairForEntry,
+  getActiveCategoryPairs,
   getCategoryEntries,
   getCategoryMatches,
   getCategoryPairs,

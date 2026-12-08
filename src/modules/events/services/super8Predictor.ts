@@ -1,12 +1,14 @@
-import type {
-  EventCategory,
-  PlayerStanding,
-  Super8StandingsOptions,
-  TournamentEntry,
-  TournamentEvent,
-  TournamentMatch,
-  TournamentPair,
-  Super8PredictorSettings,
+import {
+  deduplicateTournamentEntries,
+  isActiveTournamentEntry,
+  type EventCategory,
+  type PlayerStanding,
+  type Super8StandingsOptions,
+  type TournamentEntry,
+  type TournamentEvent,
+  type TournamentMatch,
+  type TournamentPair,
+  type Super8PredictorSettings,
 } from '../types';
 import { calculateSuper8PlayerStandings, parseScoresFromMatch } from './matchProgression';
 import { isSuper8Event } from './eventTypeHelpers';
@@ -91,17 +93,17 @@ interface PredictorInput {
 const normalize = (value?: string | number) => String(value ?? '').trim().toLowerCase();
 
 const entryIdentity = (entry: Partial<TournamentEntry>): string => {
-  if (entry.registrationId) return `reg:${normalize(entry.registrationId)}`;
   if (entry.email) return `email:${normalize(entry.email)}`;
   if (entry.pin) return `pin:${normalize(entry.pin)}`;
+  if (entry.registrationId) return `reg:${normalize(entry.registrationId)}`;
   const name = normalize(entry.name || entry.nickname).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return name ? `name:${name}` : '';
 };
 
 const aliasesFor = (entry: Partial<TournamentEntry>) => [
-  entry.registrationId ? `reg:${normalize(entry.registrationId)}` : '',
   entry.email ? `email:${normalize(entry.email)}` : '',
   entry.pin ? `pin:${normalize(entry.pin)}` : '',
+  entry.registrationId ? `reg:${normalize(entry.registrationId)}` : '',
   entry.name ? `name:${normalize(entry.name).normalize('NFD').replace(/[\u0300-\u036f]/g, '')}` : '',
   entry.nickname ? `name:${normalize(entry.nickname).normalize('NFD').replace(/[\u0300-\u036f]/g, '')}` : '',
 ].filter(Boolean);
@@ -257,14 +259,27 @@ export const calculateSuper8Prediction = ({
   runPodiumSimulations = true,
   predictorSettings,
 }: PredictorInput): Super8Prediction => {
-  if (!isSevenGamesFormat || entries.length !== 8 || matches.length !== 14) return makeIneligibleResult();
+  const activeEntries = deduplicateTournamentEntries(entries.filter(isActiveTournamentEntry));
+  if (!isSevenGamesFormat || activeEntries.length !== 8 || matches.length !== 14) return makeIneligibleResult();
   const settings = resolveSuper8PredictorSettings(predictorSettings);
 
-  const entryKeys = entries.map(entryIdentity);
+  const entryKeys = activeEntries.map(entryIdentity);
   if (entryKeys.some((key) => !key) || new Set(entryKeys).size !== 8) return makeIneligibleResult();
 
   const entryKeyByAlias = new Map<string, string>();
-  entries.forEach((entry, index) => aliasesFor(entry).forEach((alias) => entryKeyByAlias.set(alias, entryKeys[index])));
+  const ambiguousAliases = new Set<string>();
+  activeEntries.forEach((entry, index) => {
+    const canonical = entryKeys[index];
+    aliasesFor(entry).forEach((alias) => {
+      const existing = entryKeyByAlias.get(alias);
+      if (existing && existing !== canonical) {
+        ambiguousAliases.add(alias);
+      } else {
+        entryKeyByAlias.set(alias, canonical);
+      }
+    });
+  });
+  ambiguousAliases.forEach((alias) => entryKeyByAlias.delete(alias));
   const getKey = (entry?: TournamentEntry) => {
     if (!entry) return '';
     for (const alias of aliasesFor(entry)) {
@@ -340,7 +355,7 @@ export const calculateSuper8Prediction = ({
       simulatedMatches.push(makeSimulationMatch(matchup, games1, games2, winner));
     }
 
-    const projectedStandings = calculateSuper8PlayerStandings(entries, simulatedMatches, standingsOptions);
+    const projectedStandings = calculateSuper8PlayerStandings(activeEntries, simulatedMatches, standingsOptions);
     projectedStandings.forEach((standing) => {
       if (standing.rank !== undefined && standing.rank <= 3) {
         const key = entryIdentity(standing.entry);
@@ -390,7 +405,7 @@ export const calculateSuper8Prediction = ({
         status: matchRound < round ? 'finished' as const : 'waiting' as const,
       }));
       const beforeRoundPrediction = calculateSuper8Prediction({
-        entries,
+        entries: activeEntries,
         matches: matchesBeforeRound,
         pairsById,
         standingsOptions,
