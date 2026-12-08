@@ -1,12 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { Shuffle, Trash2, Users } from 'lucide-react';
-import type { EventCategory, TournamentPair, TournamentMatch } from '@modules/events/types';
+import type { EventCategory, TournamentEvent, TournamentPair, TournamentMatch } from '@modules/events/types';
 import type { TeamStanding } from '@modules/events/domain/brackets';
 import { filterPairsBySearch, pairsSharePlayer } from '@modules/events/domain/brackets';
 import { TeamCard } from '@modules/events/components/teams/TeamCard';
 import { ParticipantSearchInput } from '@modules/events/components/ParticipantSearchInput';
+import { TechnicalTieDrawModal } from '@modules/events/components/TechnicalTieDrawModal';
+import { resolveCategoryTechnicalTieDrawWinners } from '@modules/events/services/eventTypeHelpers';
 
 export interface CategoryTeamsTabProps {
+  event?: TournamentEvent;
+  onUpdateEvent?: (event: TournamentEvent) => void;
   category: EventCategory;
   categoryPairs: TournamentPair[];
   categoryMatches: TournamentMatch[];
@@ -39,6 +43,8 @@ export interface CategoryTeamsTabProps {
 }
 
 export const CategoryTeamsTab: React.FC<CategoryTeamsTabProps> = ({
+  event,
+  onUpdateEvent,
   category,
   categoryPairs,
   categoryMatches,
@@ -69,6 +75,37 @@ export const CategoryTeamsTab: React.FC<CategoryTeamsTabProps> = ({
   onToggleTeamSelection,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isDrawModalOpen, setIsDrawModalOpen] = useState(false);
+
+  const isSuper8FixedTeams = isSuper8 && (category.scoreTarget || event?.scoreTarget) === 'Time';
+  const allCategoryMatchesFinished = categoryMatches.length > 0 && categoryMatches.every((m) => m.status === 'finished');
+  const allSuper8TeamStandings = useMemo(
+    () => (super8StandingsMap ? Array.from(super8StandingsMap.values()) : []),
+    [super8StandingsMap]
+  );
+  const awaitingDrawTeams = useMemo(
+    () => allSuper8TeamStandings.filter((st) => st.isTechnicalTie && Boolean(st.tieBreakNote?.toLowerCase().includes('aguardando sorteio'))),
+    [allSuper8TeamStandings]
+  );
+  const hasAwaitingDraw = allCategoryMatchesFinished && awaitingDrawTeams.length > 0;
+  const currentDrawWinners = useMemo(
+    () => resolveCategoryTechnicalTieDrawWinners(category, event),
+    [category, event]
+  );
+  const handleConfirmTeamDrawWinners = (winners: string[]) => {
+    if (!event || !onUpdateEvent) return;
+    const updatedCategories = (event.categories || []).map((cat) =>
+      cat.id === category.id ? { ...cat, technicalTieDrawWinners: winners } : cat
+    );
+    onUpdateEvent({
+      ...event,
+      categories: updatedCategories,
+      technicalTieDrawWinners: {
+        ...(event.technicalTieDrawWinners || {}),
+        [category.id]: winners,
+      },
+    });
+  };
 
   const selectedTeam = useMemo(() => {
     if (!selectedTeamIds || selectedTeamIds.size !== 1) return null;
@@ -167,7 +204,55 @@ export const CategoryTeamsTab: React.FC<CategoryTeamsTabProps> = ({
             )}
           </div>
         )}
+
+        {/* Banner de Sorteio de Desempate Técnico para Super 8 Duplas Fixas */}
+        {isSuper8FixedTeams && (hasAwaitingDraw || currentDrawWinners.length > 0) && (
+          <div className={`p-4 border-2 rounded-2xl shadow-sm space-y-3 ${hasAwaitingDraw ? 'bg-amber-100 border-amber-400 ring-2 ring-amber-200' : 'bg-emerald-50 border-emerald-300'}`}>
+            <div className="flex items-start gap-2.5">
+              <span className="text-xl shrink-0">🎲</span>
+              <div>
+                <p className={`text-sm font-black ${hasAwaitingDraw ? 'text-amber-950' : 'text-emerald-900'}`}>
+                  {hasAwaitingDraw ? 'Empate técnico — sorteio necessário' : 'Desempate por sorteio aplicado'}
+                </p>
+                <p className={`text-[11px] font-bold leading-tight ${hasAwaitingDraw ? 'text-amber-900' : 'text-emerald-800'}`}>
+                  {hasAwaitingDraw
+                    ? 'As duplas abaixo seguem empatadas nos critérios matemáticos e precisam do sorteio da comissão.'
+                    : 'Ganhador do sorteio já definido e aplicado à classificação.'}
+                </p>
+              </div>
+            </div>
+            {hasAwaitingDraw && (
+              <div className="flex flex-wrap gap-2">
+                {awaitingDrawTeams.map((standing) => (
+                  <span key={standing.pair.id} className="rounded-xl border border-amber-300 bg-white/80 px-2.5 py-1.5 text-[10px] font-black text-amber-950">
+                    {(standing.pair.p1?.nickname || standing.pair.p1?.name)} &amp; {(standing.pair.p2?.nickname || standing.pair.p2?.name)} · {standing.wins} vitórias · saldo {standing.gamesDiff > 0 ? `+${standing.gamesDiff}` : standing.gamesDiff} · {standing.gamesWon} pró / {standing.gamesLost} contra
+                  </span>
+                ))}
+              </div>
+            )}
+            {!isReadOnly && onUpdateEvent && (
+              <button
+                type="button"
+                onClick={() => setIsDrawModalOpen(true)}
+                className="w-full px-3.5 py-2 text-xs font-black text-white bg-amber-600 hover:bg-amber-700 active:scale-95 rounded-xl shadow-xs transition-all cursor-pointer"
+              >
+                {hasAwaitingDraw ? 'Apontar ganhador' : 'Alterar sorteio'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {isDrawModalOpen && isSuper8FixedTeams && (
+        <TechnicalTieDrawModal
+          isOpen={isDrawModalOpen}
+          categoryName={category.name}
+          teamStandings={allSuper8TeamStandings}
+          currentWinnerKeys={currentDrawWinners}
+          onClose={() => setIsDrawModalOpen(false)}
+          onConfirm={handleConfirmTeamDrawWinners}
+        />
+      )}
 
       {/* Campo de pesquisa */}
       {categoryPairs.length > 0 && (

@@ -180,7 +180,9 @@ export const EventInformationStep: React.FC<EventInformationStepProps> = ({
             if (readOnly) return;
             onToggleAccept();
           }}
-          className="pt-2 border-t border-slate-200/80 flex items-start gap-2.5 cursor-pointer select-none"
+          className={`pt-2 border-t border-slate-200/80 flex items-start gap-2.5 select-none ${
+            readOnly ? 'cursor-default opacity-80' : 'cursor-pointer'
+          }`}
         >
           <div className="mt-0.5 text-blue-600 shrink-0">
             {accepted ? (

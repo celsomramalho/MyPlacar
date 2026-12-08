@@ -226,6 +226,11 @@ export interface Super8StandingsOptions {
   scoringMode?: 'wins' | 'rankingPoints';
   technicalTieBreak?: TechnicalTieBreakOption;
   drawWinners?: string[];
+  /**
+   * Quando false (padrão em Super 8 individual), omite o critério legado de % de games.
+   * Mantido true apenas para formatos legados (Ranking / Super 8 duplas).
+   */
+  includeGamesPctTieBreak?: boolean;
 }
 
 export type DrawTypeOption =

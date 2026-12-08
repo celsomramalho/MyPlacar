@@ -128,11 +128,15 @@ export const CategorySelectionStep: React.FC<CategorySelectionStepProps> = ({
                   if (!isSelected && isFull) return;
                   toggleCategory(cat.id);
                 }}
-                className={`p-4 rounded-2xl border-2 transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between gap-3 ${
+                className={`p-4 rounded-2xl border-2 transition-all relative overflow-hidden flex flex-col justify-between gap-3 ${
+                  readOnly ? 'cursor-default' : 'cursor-pointer'
+                } ${
                   isSelected
                     ? 'bg-blue-50/50 border-blue-500 shadow-xs'
                     : isFull || hasGroupConflict
                     ? 'bg-slate-50/70 border-slate-200 opacity-60 cursor-not-allowed'
+                    : readOnly
+                    ? 'bg-white border-slate-200'
                     : 'bg-white border-slate-200 hover:border-slate-300'
                 }`}
               >

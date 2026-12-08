@@ -35,6 +35,7 @@ import {
 } from '../../src/modules/events/types';
 import {
   getRegistrationPeriodStatus,
+  isEventFinished,
   isRegistrationPeriodOpen,
   isTournamentPeriodActive,
   isEntryCheckedInToday,
@@ -787,5 +788,28 @@ describe('R-T33 a R-T36 – Resolução unificada de status financeiro a partir 
 
     const confirmedMap = buildCategoryConfirmedCountMap([entry], false);
     expect(confirmedMap.cat1).toBe(1);
+  });
+
+  it('R-T37: isEventFinished identifica exclusivamente eventos com status Finalizado', () => {
+    expect(isEventFinished({ eventStatus: 'Finalizado' })).toBe(true);
+    expect(isEventFinished({ eventStatus: 'Em andamento' })).toBe(false);
+    expect(isEventFinished({ eventStatus: 'Inscrições abertas' })).toBe(false);
+    expect(isEventFinished(undefined)).toBe(false);
+  });
+
+  it('R-T38: getRegistrationPeriodStatus retorna closed quando evento estiver Finalizado mesmo dentro das datas', () => {
+    const event = {
+      active: true,
+      eventStatus: 'Finalizado' as const,
+      startDate: '2026-09-01',
+      endDate: '2026-10-15',
+    };
+    const fixedNow = new Date('2026-09-30T12:00:00');
+    const result = getRegistrationPeriodStatus(event, fixedNow);
+
+    expect(result.status).toBe('closed');
+    expect(result.isOpen).toBe(false);
+    expect(result.message).toBe('Evento finalizado');
+    expect(isRegistrationPeriodOpen(event, fixedNow)).toBe(false);
   });
 });

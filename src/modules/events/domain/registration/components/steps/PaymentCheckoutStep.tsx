@@ -89,7 +89,7 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
     paymentId: string,
     newStatus: PaymentReviewStatus
   ) => {
-    if (!onUpdatePaymentItemStatus) return;
+    if (readOnly || !onUpdatePaymentItemStatus) return;
     setUpdatingPaymentId(paymentId);
     try {
       await onUpdatePaymentItemStatus(paymentId, newStatus);
@@ -99,7 +99,7 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
   };
 
   const confirmPaymentDeletion = async () => {
-    if (!pendingPaymentDeletion || !onDeletePaymentItem) return;
+    if (readOnly || !pendingPaymentDeletion || !onDeletePaymentItem) return;
     setUpdatingPaymentId(pendingPaymentDeletion.paymentId);
     try {
       await onDeletePaymentItem(pendingPaymentDeletion.paymentId);
@@ -280,7 +280,7 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
                     </span>
                   )}
 
-                  {onDeletePaymentItem && p.receiptUrl && (isAdmin || !isPaymentConfirmed(p)) && (
+                  {!readOnly && onDeletePaymentItem && p.receiptUrl && (isAdmin || !isPaymentConfirmed(p)) && (
                     <button
                       type="button"
                       aria-label="Excluir comprovante"
@@ -385,8 +385,12 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
         {/* Opção Pix Automático — oculta quando tipo pagamento = manual */}
         {allowMercadoPago && (
         <div
-          onClick={() => setPaymentMode('mercadopago')}
-          className={`p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col justify-between gap-3 ${
+          onClick={() => {
+            if (!readOnly) setPaymentMode('mercadopago');
+          }}
+          className={`p-4 rounded-2xl border-2 transition-all flex flex-col justify-between gap-3 ${
+            readOnly ? 'cursor-default' : 'cursor-pointer'
+          } ${
             paymentMode === 'mercadopago'
               ? 'bg-blue-50/50 border-blue-500 shadow-xs'
               : 'bg-white border-slate-200 hover:border-slate-300'
@@ -412,9 +416,11 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
 
         {/* Opção Manual / Comprovante */}
         <div
-          onClick={() => setPaymentMode('manual')}
+          onClick={() => {
+            if (!readOnly) setPaymentMode('manual');
+          }}
           className={`p-4 rounded-2xl border-2 transition-all flex flex-col justify-between gap-3 ${
-            allowMercadoPago ? 'cursor-pointer' : 'cursor-default'
+            allowMercadoPago && !readOnly ? 'cursor-pointer' : 'cursor-default'
           } ${
             paymentMode === 'manual'
               ? 'bg-blue-50/50 border-blue-500 shadow-xs'
@@ -529,10 +535,11 @@ export const PaymentCheckoutStep: React.FC<PaymentCheckoutStepProps> = ({
             disabled={readOnly}
             accept="image/*,application/pdf"
             onChange={(e) => {
+              if (readOnly) return;
               const file = e.target.files?.[0] || null;
               payment.setManualReceiptFile(file);
             }}
-            className="text-xs font-bold text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+            className="text-xs font-bold text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-black file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
           />
           {payment.manualReceiptFile && (
             <p className="text-xs font-bold text-emerald-600 flex items-center gap-1.5">

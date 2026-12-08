@@ -1,5 +1,5 @@
 import type { EventCategory, Super8PredictorSettings, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
-import { calculateBracketStandings } from '../domain/brackets/engine/bracketProgressionEngine';
+import { calculateSuper8FixedTeamStandings } from '../domain/brackets/engine/bracketProgressionEngine';
 import { parseScoresFromMatch } from './matchProgression';
 import {
   normalCdf,
@@ -228,7 +228,7 @@ export const calculateSuper8FixedTeamPrediction = ({
       simulatedMatches.push(makeSimulationMatch(matchup, games1, games2, winner));
     }
 
-    calculateBracketStandings(teams, simulatedMatches, 1).forEach((standing) => {
+    calculateSuper8FixedTeamStandings(teams, simulatedMatches).forEach((standing) => {
       if (standing.rank <= 3) podiumCounts.set(standing.pair.id, (podiumCounts.get(standing.pair.id) || 0) + 1);
     });
   }

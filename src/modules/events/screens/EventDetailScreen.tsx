@@ -97,6 +97,7 @@ import { calculateSuper8FixedTeamPrediction, canUseSuper8FixedTeamPredictor } fr
 import {
   buildPairsById,
   calculateBracketStandings,
+  calculateSuper8FixedTeamStandings,
   createTournamentPair,
   filterEntriesByParticipantSearch,
   filterMatchesBySearch,
@@ -117,6 +118,7 @@ import { resolveEntryPaymentState } from '../services/eventPaymentStats';
 import { createMercadoPagoPreference, getMercadoPagoPaymentStatus, loadMercadoPagoSecurityScript, type PixPaymentResult } from '../services/mercadoPagoCheckout';
 import {
   getRegistrationPeriodStatus,
+  isEventFinished,
   isTournamentPeriodActive,
   entryHasFinishedMatch,
   entryHasFinishedMatchOnDate,
@@ -124,7 +126,7 @@ import {
   getTodayDateStr,
   updateEntryCheckInDates,
 } from '../services/eventRegistrationPeriod';
-import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8DuplasEvent, isSuper8Event } from '../services/eventTypeHelpers';
+import { isIndividualScoreCategory, isIndividualScoreEvent, isRankingEvent, isSuper8DuplasEvent, isSuper8Event, isSuper8FixedTeamsCategory, resolveCategoryTechnicalTieDrawWinners, resolveIndividualStandingsOptions } from '../services/eventTypeHelpers';
 import { isSimplifiedRegistrationEvent, isSimplifiedEntry } from '../types';
 import { openPdfOrUrl } from '../services/openRegulationPdf';
 import { createRegistrationCancellationRequest, getRegistrationCancellationRefundPercent, hasRegistrationReceiptAttachment } from '../services/registrationCancellation';
@@ -333,6 +335,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   const isSuper8 = isSuper8Event(event);
   const isSuper8Duplas = isSuper8DuplasEvent(event);
   const isChaveEvent = !isRanking && !isSuper8 && !isSuper8Duplas;
+  const isEventFinishedStatus = isEventFinished(event);
   const teamFormationMode = resolveTeamFormationMode(event);
   const canFormTeamDuringEvent = teamFormationMode === 'event' || teamFormationMode === 'registration_and_event';
 
@@ -389,6 +392,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   const handleSaveSimplifiedEntry = useCallback(
     async (updated: TournamentEntry, isDraft = false) => {
+      if (isEventFinished(event) && !canManageEvent) return;
       const db = getDb();
       if (!db || !editingSimplifiedEntry) return;
 
@@ -646,7 +650,7 @@ export const EventDetailScreen: React.FC<Props> = ({
         }
       }
     },
-    [editingSimplifiedEntry, event, refreshEntries, setEntries, setEvent]
+    [canManageEvent, editingSimplifiedEntry, event, refreshEntries, setEntries, setEvent]
   );
 
   const handleCloseSimplifiedModal = useCallback(async () => {
@@ -744,6 +748,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   const currentEntryPendingAmount = resolvedCurrentEntryPayment?.pendingAmount ?? 0;
   const canPayCurrentEntry = Boolean(
       currentUserEntry &&
+      !isEventFinishedStatus &&
       event.paymentType === 'mercadopago' &&
       currentEntryPendingAmount > 0 &&
       !resolvedCurrentEntryPayment?.isConfirmed &&
@@ -864,7 +869,7 @@ export const EventDetailScreen: React.FC<Props> = ({
   };
 
   const handleQuickReactivate = async () => {
-    if (!currentUserEntry) return;
+    if (!currentUserEntry || isEventFinished(event)) return;
     try {
       const isFree = (event.registrationFee ?? 0) === 0 && (event.extraCategoryFee ?? 0) === 0;
       const hasPayment = (currentUserEntry.payments && currentUserEntry.payments.length > 0) || (currentUserEntry.paidAmount ?? 0) > 0 || currentUserEntry.paymentStatus === 'Confirmado' || currentUserEntry.paymentStatus === 'Pago' || isFree;
@@ -1808,7 +1813,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   const handleConfirmExitTournament = () => {
     const entry = currentUserEntry;
-    if (!entry) return;
+    if (!entry || isEventFinished(event)) return;
     const hasReceiptAttachment = hasRegistrationReceiptAttachment(entry);
     const refundPercent = getRegistrationCancellationRefundPercent(event);
     setModalConfig({
@@ -1872,9 +1877,7 @@ export const EventDetailScreen: React.FC<Props> = ({
 
   // Classificações calculadas para a categoria ativa (Super 8 e Ranking possuem ranking individual por atleta)
   const isIndividualRanking = isIndividualScoreCategory(activeCategory, event);
-  const isFixedTeamSuper8Category = Boolean(
-    isSuper8 && activeCategory && (activeCategory.scoreTarget || event.scoreTarget) === 'Time'
-  );
+  const isFixedTeamSuper8Category = isSuper8FixedTeamsCategory(activeCategory, event);
 
   const standingsData = useMemo(() => {
     if (!activeCategory) return { teamStandings: [], playerStandings: [] };
@@ -1883,16 +1886,7 @@ export const EventDetailScreen: React.FC<Props> = ({
       ? calculateSuper8PlayerStandings(
           categoryEntries,
           categoryMatches,
-          {
-            scoringMode: isRanking ? 'rankingPoints' : 'wins',
-            technicalTieBreak: event.technicalTieBreak || 'Rank Compartilhado',
-            drawWinners:
-              activeCategory.technicalTieDrawWinners ||
-              (activeCategory.id && event.technicalTieDrawWinners
-                ? event.technicalTieDrawWinners[activeCategory.id]
-                : undefined) ||
-              [],
-          }
+          resolveIndividualStandingsOptions(activeCategory, event)
         )
       : [];
 
@@ -1904,7 +1898,16 @@ export const EventDetailScreen: React.FC<Props> = ({
       const b1Matches = categoryMatches.filter((m) => m.phase === 'chave1' || m.phase === 'chave 1');
       const b2Matches = categoryMatches.filter((m) => m.phase === 'chave2' || m.phase === 'chave 2');
 
-      if (b1Matches.length > 0 || b2Matches.length > 0) {
+      if (isFixedTeamSuper8Category) {
+        const relevantMatches = categoryMatches.filter(
+          (m) => m.phase === 'fase_grupos' || m.phase?.startsWith('rodada') || m.phase === 'ranking' || !m.phase
+        );
+        teamStandings = calculateSuper8FixedTeamStandings(
+          categoryPairs,
+          relevantMatches.length > 0 ? relevantMatches : categoryMatches,
+          { drawWinners: resolveCategoryTechnicalTieDrawWinners(activeCategory, event) }
+        );
+      } else if (b1Matches.length > 0 || b2Matches.length > 0) {
         const s1 = calculateBracketStandings(b1Pairs, b1Matches, standingsTotalSets);
         const s2 = calculateBracketStandings(b2Pairs, b2Matches, standingsTotalSets);
         teamStandings = [...s1, ...s2];
@@ -1927,10 +1930,13 @@ export const EventDetailScreen: React.FC<Props> = ({
   }, [
     activeCategory,
     isIndividualRanking,
+    isFixedTeamSuper8Category,
     categoryEntries,
     categoryMatches,
     isRanking,
     categoryPairs,
+    event.eventType,
+    event.scoreTarget,
     event.setsCount,
     event.config?.sets,
     event.technicalTieBreak,
@@ -1978,12 +1984,8 @@ export const EventDetailScreen: React.FC<Props> = ({
   );
   const isSevenGamesPredictorFormat = predictorGamesPerSet === 7 || predictorRules.gamesPerSet === 7;
   const predictorStandingsOptions = useMemo<Super8StandingsOptions>(
-    () => ({
-      scoringMode: isRanking ? 'rankingPoints' as const : 'wins' as const,
-      technicalTieBreak: event.technicalTieBreak || 'Rank Compartilhado',
-      drawWinners: currentCategoryDrawWinners,
-    }),
-    [isRanking, event.technicalTieBreak, currentCategoryDrawWinners]
+    () => resolveIndividualStandingsOptions(activeCategory, event),
+    [activeCategory, event]
   );
   const canAccessPredictiveEngine = canAccessSuper8PredictiveEngine({
     userEmail: userProfile.email,
@@ -2028,11 +2030,7 @@ export const EventDetailScreen: React.FC<Props> = ({
           (entry) => !entry.disabled && entry.paymentStatus !== 'Cancelado'
         );
         if (categoryMatches.length === 0 && categoryEntries.length === 8) return true;
-        const standingsOptions: Super8StandingsOptions = {
-          scoringMode: isRanking ? 'rankingPoints' : 'wins',
-          technicalTieBreak: event.technicalTieBreak || 'Rank Compartilhado',
-          drawWinners: category.technicalTieDrawWinners || event.technicalTieDrawWinners?.[category.id] || [],
-        };
+        const standingsOptions = resolveIndividualStandingsOptions(category, event);
         return calculateSuper8Prediction({
           entries: categoryEntries,
           matches: categoryMatches,
@@ -2469,7 +2467,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                         athleteName={currentUserEntry.nickname || currentUserEntry.name}
                         checked={isCheckedIn}
                         loading={isCheckingIn}
-                        disabled={!isTournamentActive || isCancelled || (isCheckedIn && hasFinishedToday)}
+                        disabled={!isTournamentActive || isCancelled || isEventFinishedStatus || (isCheckedIn && hasFinishedToday)}
                         onClick={() => void handleParticipantCheckIn()}
                       />
                     )}
@@ -2484,7 +2482,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                         Pagar inscrição
                       </button>
                     )}
-                    {currentUserEntry.disabled && currentUserEntry.paymentStatus !== 'Cancelado' && (
+                    {currentUserEntry.disabled && currentUserEntry.paymentStatus !== 'Cancelado' && !isEventFinishedStatus && (
                       <button
                         type="button"
                         onClick={handleQuickReactivate}
@@ -3308,7 +3306,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                               (entry.pin?.toUpperCase().startsWith('TEMP')) ||
                               (entry.pin?.toUpperCase().startsWith('SIMP'))
                             );
-                            const canUserEditSimplified = (hasActiveRegistration || isParticipant || canManageEvent) && isUnboundSimplified && !isCurrentUser;
+                            const canUserEditSimplified = (hasActiveRegistration || isParticipant || canManageEvent) && isUnboundSimplified && !isCurrentUser && (!isEventFinishedStatus || canManageEvent);
 
                             return (
                               <ParticipantRow
@@ -3710,7 +3708,7 @@ export const EventDetailScreen: React.FC<Props> = ({
           )}
 
           {/* Botão Sair do Torneio */}
-          {hasActiveRegistration && (
+          {hasActiveRegistration && !isEventFinishedStatus && (
             <div className="pt-4 flex justify-center">
               <button
                 type="button"
@@ -3820,10 +3818,12 @@ export const EventDetailScreen: React.FC<Props> = ({
                 event={event}
                 entry={currentUserEntry || defaultUserEntry}
                 mode="user"
-                isNew={!currentUserEntry || currentUserEntry.paymentStatus === 'Cancelado' || Boolean(currentUserEntry.disabled)}
+                isNew={isEventFinishedStatus ? false : (!currentUserEntry || currentUserEntry.paymentStatus === 'Cancelado' || Boolean(currentUserEntry.disabled))}
+                readOnly={isReadOnly || isEventFinishedStatus}
                 userProfile={userProfile}
                 onProfileSync={onProfileSync}
                 onSave={async (updated) => {
+                  if (isEventFinished(event)) return;
                   const db = getDb();
                   if (db) {
                     try {
@@ -3852,12 +3852,14 @@ export const EventDetailScreen: React.FC<Props> = ({
                   }
                 }}
                 onSaveDraft={async (updated) => {
+                  if (isEventFinished(event)) return;
                   const db = getDb();
                   if (!db) return;
                   await saveEventEntry(db as Firestore, event.pin, updated as any);
                   await refreshEntries();
                 }}
                 onUpdateEvent={(updatedEvent) => {
+                  if (isEventFinished(event)) return;
                   const db = getDb();
                   if (!db) return;
                   setEvent((currentEvent) => currentEvent
@@ -3865,7 +3867,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                     : currentEvent);
                   void updateEvent(db as Firestore, updatedEvent.pin, { pairs: updatedEvent.pairs });
                 }}
-                onDelete={handleConfirmExitTournament}
+                onDelete={isEventFinishedStatus ? undefined : handleConfirmExitTournament}
                 onCancel={async () => {
                   await refreshEntries();
                   setShowMyRegistrationModal(false);
@@ -3903,6 +3905,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                 mode="user"
                 isNew={true}
                 isPartnerRegistration
+                readOnly={isReadOnly || isEventFinishedStatus}
                 onSave={async (updated) => {
                   const db = getDb();
                   if (db) {
@@ -3979,6 +3982,7 @@ export const EventDetailScreen: React.FC<Props> = ({
                 entry={editingSimplifiedEntry}
                 mode="user"
                 isPartnerRegistration
+                readOnly={!canManageEvent && (isReadOnly || isEventFinishedStatus)}
                 onSave={(updated) => handleSaveSimplifiedEntry(updated, false)}
                 onSaveDraft={(updated) => handleSaveSimplifiedEntry(updated, true)}
                 onUpdateEvent={(updatedEvent) => {

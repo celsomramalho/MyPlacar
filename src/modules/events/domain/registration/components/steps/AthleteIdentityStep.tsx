@@ -59,6 +59,7 @@ export const AthleteIdentityStep: React.FC<AthleteIdentityStepProps> = ({
 
   const handleLookup = useCallback(
     async (term: string) => {
+      if (readOnly) return;
       const clean = term.trim();
       if (!clean || clean.length < 3 || clean === lastSearchTermRef.current) return;
       lastSearchTermRef.current = clean;
@@ -79,11 +80,11 @@ export const AthleteIdentityStep: React.FC<AthleteIdentityStepProps> = ({
         setIsSearchingUser(false);
       }
     },
-    []
+    [readOnly]
   );
 
   const handleConfirmCandidate = async () => {
-    if (!candidateUser) return;
+    if (readOnly || !candidateUser) return;
     setIsSavingCandidate(true);
     try {
       if (candidateUser.name) updateField('name', candidateUser.name);
@@ -278,7 +279,7 @@ export const AthleteIdentityStep: React.FC<AthleteIdentityStepProps> = ({
               type="button"
               disabled={readOnly}
               onClick={() => updateField('gender', 'M')}
-              className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:opacity-75 disabled:cursor-not-allowed ${
                 (formData.gender || 'M') === 'M'
                   ? 'bg-blue-50 border-blue-500 text-blue-700 shadow-xs'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -291,7 +292,7 @@ export const AthleteIdentityStep: React.FC<AthleteIdentityStepProps> = ({
               type="button"
               disabled={readOnly}
               onClick={() => updateField('gender', 'F')}
-              className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+              className={`py-2 px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 transition-all disabled:opacity-75 disabled:cursor-not-allowed ${
                 formData.gender === 'F'
                   ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-xs'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -315,7 +316,7 @@ export const AthleteIdentityStep: React.FC<AthleteIdentityStepProps> = ({
                 type="button"
                 disabled={readOnly}
                 onClick={() => updateField('shirtSize', size)}
-                className={`py-2 rounded-xl border text-xs font-black flex items-center justify-center transition-all ${
+                className={`py-2 rounded-xl border text-xs font-black flex items-center justify-center transition-all disabled:opacity-75 disabled:cursor-not-allowed ${
                   formData.shirtSize === size
                     ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs'
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'

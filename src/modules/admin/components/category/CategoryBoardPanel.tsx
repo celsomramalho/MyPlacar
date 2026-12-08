@@ -219,6 +219,8 @@ export const CategoryBoardPanel: React.FC<CategoryBoardPanelProps> = ({
 
       {categoryPanelView === 'teams' && (
         <CategoryTeamsTab
+          event={event}
+          onUpdateEvent={onUpdateEvent}
           category={category}
           categoryPairs={categoryPairs}
           categoryMatches={categoryMatches}

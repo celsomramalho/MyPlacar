@@ -207,8 +207,9 @@ const resolveTechnicalTieSubgroup = (
 const resolvePlayerTies = (
   group: PlayerStanding[],
   matches: TournamentMatch[],
-  technicalTieBreak: TechnicalTieBreakOption = 'Rank Compartilhado',
-  drawWinners: string[] = []
+  technicalTieBreak: TechnicalTieBreakOption = 'Sorteio',
+  drawWinners: string[] = [],
+  includeGamesPctTieBreak = false
 ): PlayerStanding[] => {
   if (group.length <= 1) return group;
 
@@ -216,11 +217,11 @@ const resolvePlayerTies = (
     st.isTiedWithOthers = true;
   });
 
-  // CASO 1: Exatamente 2 atletas empatados em vitórias
+  // CASO 1: Exatamente 2 atletas empatados
   if (group.length === 2) {
     const [p1, p2] = group;
 
-    // Saldo de games geral
+    // 2º Critério: Saldo geral de games (games pró menos games contra)
     if (p1.gamesDiff !== p2.gamesDiff) {
       const higher = p1.gamesDiff > p2.gamesDiff ? p1 : p2;
       const lower = p1.gamesDiff > p2.gamesDiff ? p2 : p1;
@@ -229,7 +230,7 @@ const resolvePlayerTies = (
       return [higher, lower];
     }
 
-    // Games pró
+    // 3º Critério: Games pró
     if (p1.gamesWon !== p2.gamesWon) {
       const higher = p1.gamesWon > p2.gamesWon ? p1 : p2;
       const lower = p1.gamesWon > p2.gamesWon ? p2 : p1;
@@ -238,7 +239,7 @@ const resolvePlayerTies = (
       return [higher, lower];
     }
 
-    // 3º Critério: Confronto Direto (apenas quando Vitórias, SG e GP forem rigorosamente iguais)
+    // 4º e 5º Critérios: Confronto Direto (exclusivamente para exatamente 2 atletas empatados nos 3 critérios anteriores)
     const h2h = getPlayersHeadToHead(p1.entry, p2.entry, matches);
     if (h2h.matchesCount > 0) {
       if (h2h.p1Wins !== h2h.p2Wins) {
@@ -262,23 +263,24 @@ const resolvePlayerTies = (
       }
     }
 
-    // 4º Critério: % de Games
-    const pct1 = (p1.gamesWon + p1.gamesLost) > 0 ? p1.gamesWon / (p1.gamesWon + p1.gamesLost) : 0;
-    const pct2 = (p2.gamesWon + p2.gamesLost) > 0 ? p2.gamesWon / (p2.gamesWon + p2.gamesLost) : 0;
-    if (Math.abs(pct1 - pct2) > 0.0001) {
-      const higher = pct1 > pct2 ? p1 : p2;
-      const lower = pct1 > pct2 ? p2 : p1;
-      higher.tieBreakNote = `Desempate por maior % de games: ${(Math.max(pct1, pct2) * 100).toFixed(1)}% (${higher.gamesWon}/${higher.gamesWon + higher.gamesLost})`;
-      lower.tieBreakNote = `Desempate por maior % de games: ${(Math.min(pct1, pct2) * 100).toFixed(1)}% (${lower.gamesWon}/${lower.gamesWon + lower.gamesLost})`;
-      return [higher, lower];
+    if (includeGamesPctTieBreak) {
+      const pct1 = (p1.gamesWon + p1.gamesLost) > 0 ? p1.gamesWon / (p1.gamesWon + p1.gamesLost) : 0;
+      const pct2 = (p2.gamesWon + p2.gamesLost) > 0 ? p2.gamesWon / (p2.gamesWon + p2.gamesLost) : 0;
+      if (Math.abs(pct1 - pct2) > 0.0001) {
+        const higher = pct1 > pct2 ? p1 : p2;
+        const lower = pct1 > pct2 ? p2 : p1;
+        higher.tieBreakNote = `Desempate por maior % de games: ${(Math.max(pct1, pct2) * 100).toFixed(1)}% (${higher.gamesWon}/${higher.gamesWon + higher.gamesLost})`;
+        lower.tieBreakNote = `Desempate por maior % de games: ${(Math.min(pct1, pct2) * 100).toFixed(1)}% (${lower.gamesWon}/${lower.gamesWon + lower.gamesLost})`;
+        return [higher, lower];
+      }
     }
 
-    // 5º Critério: Empate Técnico (todos os critérios matemáticos iguais)
+    // 6º Critério: Sorteio (ou opção legada configurada em outros formatos)
     return resolveTechnicalTieSubgroup([p1, p2], technicalTieBreak, drawWinners);
   }
 
   // CASO 2: 3 ou mais atletas empatados em vitórias
-  // Separa subgrupos por Saldo de Games (SG)
+  // 2º Critério: Separa subgrupos por Saldo Geral de Games (SG)
   const gamesDiffMap = new Map<number, PlayerStanding[]>();
   group.forEach((st) => {
     const list = gamesDiffMap.get(st.gamesDiff) || [];
@@ -297,7 +299,7 @@ const resolvePlayerTies = (
         st.tieBreakNote = `Posição definida pelo saldo geral de games: ${formatSignedStat(st.gamesDiff)} (${st.gamesWon}–${st.gamesLost})`;
         result.push(st);
       } else {
-        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners);
+        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
         result.push(...resolved);
       }
     });
@@ -305,7 +307,7 @@ const resolvePlayerTies = (
     return result;
   }
 
-  // Se todos tiverem o mesmo Saldo de Games, separa por Games Pró (GP)
+  // 3º Critério: Se todos tiverem o mesmo Saldo Geral de Games, separa por Games Pró (GP)
   const gamesWonMap = new Map<number, PlayerStanding[]>();
   group.forEach((st) => {
     const list = gamesWonMap.get(st.gamesWon) || [];
@@ -324,7 +326,7 @@ const resolvePlayerTies = (
         st.tieBreakNote = `Desempate por games pró: ${st.gamesWon}`;
         result.push(st);
       } else {
-        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners);
+        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
         result.push(...resolved);
       }
     });
@@ -332,51 +334,52 @@ const resolvePlayerTies = (
     return result;
   }
 
-  // Se todos tiverem o mesmo GP, separa por % de Games
-  const pctKey = (st: PlayerStanding) => {
-    const total = st.gamesWon + st.gamesLost;
-    return total > 0 ? (st.gamesWon / total).toFixed(4) : '0';
-  };
+  if (includeGamesPctTieBreak) {
+    const pctKey = (st: PlayerStanding) => {
+      const total = st.gamesWon + st.gamesLost;
+      return total > 0 ? (st.gamesWon / total).toFixed(4) : '0';
+    };
 
-  const pctMap = new Map<string, PlayerStanding[]>();
-  group.forEach((st) => {
-    const k = pctKey(st);
-    const list = pctMap.get(k) || [];
-    list.push(st);
-    pctMap.set(k, list);
-  });
-
-  if (pctMap.size > 1) {
-    const sortedPcts = Array.from(pctMap.keys()).sort((a, b) => Number(b) - Number(a));
-    const result: PlayerStanding[] = [];
-
-    sortedPcts.forEach((pct) => {
-      const subgroup = pctMap.get(pct)!;
-      if (subgroup.length === 1) {
-        const st = subgroup[0];
-        st.tieBreakNote = `Desempate por maior % de games: ${(Number(pct) * 100).toFixed(1)}% (${st.gamesWon}/${st.gamesWon + st.gamesLost})`;
-        result.push(st);
-      } else {
-        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners);
-        result.push(...resolved);
-      }
+    const pctMap = new Map<string, PlayerStanding[]>();
+    group.forEach((st) => {
+      const k = pctKey(st);
+      const list = pctMap.get(k) || [];
+      list.push(st);
+      pctMap.set(k, list);
     });
 
-    return result;
+    if (pctMap.size > 1) {
+      const sortedPcts = Array.from(pctMap.keys()).sort((a, b) => Number(b) - Number(a));
+      const result: PlayerStanding[] = [];
+
+      sortedPcts.forEach((pct) => {
+        const subgroup = pctMap.get(pct)!;
+        if (subgroup.length === 1) {
+          const st = subgroup[0];
+          st.tieBreakNote = `Desempate por maior % de games: ${(Number(pct) * 100).toFixed(1)}% (${st.gamesWon}/${st.gamesWon + st.gamesLost})`;
+          result.push(st);
+        } else {
+          const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
+          result.push(...resolved);
+        }
+      });
+
+      return result;
+    }
   }
 
-  // Todos os atletas têm estatísticas idênticas -> Empate Técnico
+  // 6º Critério: 3 ou mais atletas empatados nos 3 primeiros critérios -> Sorteio (sem confronto direto)
   return resolveTechnicalTieSubgroup(group, technicalTieBreak, drawWinners);
 };
 
 /**
- * Calcula a classificação individual dos atletas no Super 8 de acordo com os critérios oficiais:
- * 1º Critério: Número de Vitórias (ou Pontos no Ranking)
- * 2º Critério: Confronto Direto (em caso de 2 atletas)
- * 3º Critério: Saldo de Games (SG = Games a Favor - Games Sofridos)
- * 4º Critério: Games Pró (GP = total de Games a Favor)
- * 5º Critério: % de Games (Games Pró / Total de Games)
- * 6º Critério: Empate Técnico (critérios matemáticos iguais)
+ * Calcula a classificação individual dos atletas no Super 8 Individual (duplas rotativas):
+ * 1º Critério: Maior número de vitórias (ou Pontos no Ranking quando scoringMode === 'rankingPoints')
+ * 2º Critério: Maior saldo geral de games (games pró menos games contra)
+ * 3º Critério: Maior número de games pró
+ * 4º Critério: Confronto direto, exclusivamente quando houver exatamente dois atletas empatados nos três critérios anteriores
+ * 5º Critério: Maior saldo de games nos confrontos diretos, caso cada atleta tenha vencido a mesma quantidade de confrontos
+ * 6º Critério: Sorteio, quando permanecer o empate ou quando houver três ou mais atletas empatados
  */
 export const calculateSuper8PlayerStandings = (
   entries: TournamentEntry[],
@@ -388,7 +391,10 @@ export const calculateSuper8PlayerStandings = (
       ? { scoringMode: optionsOrMode }
       : optionsOrMode || {};
   const scoringMode = options.scoringMode || 'wins';
-  const technicalTieBreak = options.technicalTieBreak || 'Rank compartilhado';
+  const includeGamesPctTieBreak = options.includeGamesPctTieBreak ?? (scoringMode === 'rankingPoints');
+  const defaultTechnicalTieBreak: TechnicalTieBreakOption =
+    scoringMode === 'wins' && !includeGamesPctTieBreak ? 'Sorteio' : 'Rank compartilhado';
+  const technicalTieBreak = options.technicalTieBreak || defaultTechnicalTieBreak;
   const drawWinners = options.drawWinners || [];
 
   const playerMap = new Map<string, PlayerStanding>();
@@ -528,7 +534,7 @@ export const calculateSuper8PlayerStandings = (
       return;
     }
 
-    const resolved = resolvePlayerTies(group, categoryMatches, technicalTieBreak, drawWinners);
+    const resolved = resolvePlayerTies(group, categoryMatches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
     finalSortedStandings.push(...resolved);
   });
 
@@ -614,7 +620,11 @@ export const updateSuper8DuplasProgression = (
       return groupPlayerKeys.has(key);
     });
 
-    const standings = calculateSuper8PlayerStandings(groupEntries, groupMatches, 'wins');
+    const standings = calculateSuper8PlayerStandings(groupEntries, groupMatches, {
+      scoringMode: 'wins',
+      technicalTieBreak: 'Rank compartilhado',
+      includeGamesPctTieBreak: true,
+    });
     groupStandings[groupKey] = standings.map((s) => s.entry);
   });
 

@@ -1,29 +1,22 @@
 /**
- * Testes de regressão: Critérios de desempate do Super 8
+ * Testes de regressão: Critérios de desempate do Super 8 Individual (duplas rotativas)
  *
- * Cobre o bug reportado onde dois atletas com exatamente os mesmos números
- * (vitórias, saldo de games, games pró, games contra) eram desempatados
- * incorretamente pelo "Saldo de Games" mesmo tendo valores idênticos.
- *
- * Critérios oficiais (CBT/ITF):
- * 2 atletas empatados em vitórias:
- *   1º Confronto Direto
- *   2º Saldo de Games (SG)
- *   3º Games Pró (GP)
- *   4º % de Games
- *   5º Empate Técnico (critérios matemáticos iguais -> mesmo rank compartilhado)
- *
- * 3+ atletas empatados em vitórias:
- *   1º Saldo de Games (SG)
- *   2º Games Pró (GP)
- *   3º % de Games
- *   4º Redução a subgrupos (se sobrar 2, aplica regras de 2 atletas incluindo Confronto Direto)
- *   5º Empate Técnico (se todos os critérios forem idênticos)
+ * Critérios oficiais — Super 8 Individual:
+ *   1º Maior número de vitórias.
+ *   2º Maior saldo geral de games (games pró menos games contra).
+ *   3º Maior número de games pró.
+ *   4º Confronto direto, exclusivamente quando houver exatamente dois atletas empatados nos três critérios anteriores.
+ *   5º Maior saldo de games nos confrontos diretos, caso cada atleta tenha vencido a mesma quantidade de confrontos.
+ *   6º Sorteio, quando permanecer o empate ou quando houver três ou mais atletas empatados.
  */
 
 import { describe, expect, it } from 'vitest';
-import type { TournamentEntry, TournamentMatch } from '../../src/modules/events/types';
+import type { EventCategory, TournamentEntry, TournamentEvent, TournamentMatch, TournamentPair } from '../../src/modules/events/types';
 import { calculateSuper8PlayerStandings } from '../../src/modules/events/services/matchProgression';
+import { calculateSuper8FixedTeamStandings } from '../../src/modules/events/domain/brackets/engine/bracketProgressionEngine';
+import { isSuper8FixedTeamsCategory, resolveIndividualStandingsOptions } from '../../src/modules/events/services/eventTypeHelpers';
+import { getCategoryTieBreakCriteria } from '../../src/modules/events/services/tieBreakCriteria';
+import { renderCategoryCalculationPagesHtml } from '../../src/modules/events/services/calculationWorksheetPdf';
 
 let pinCounter = 1000;
 
@@ -177,9 +170,9 @@ describe('S8-T02 - Empate Técnico entre 2 atletas com números 100% idênticos'
     expect(aS.rank).toBe(2);
     expect(bS.rank).toBe(2);
 
-    // Nota de desempate deve explicitar o Empate Técnico
-    expect(aS.tieBreakNote).toBe('Empate técnico (critérios iguais; V 1, SG -2, GP 14, GC 16)');
-    expect(bS.tieBreakNote).toBe('Empate técnico (critérios iguais; V 1, SG -2, GP 14, GC 16)');
+    // Nota de desempate deve explicitar o Empate Técnico aguardando sorteio (6º critério do Super 8 Individual)
+    expect(aS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -2, GP 14, GC 16)');
+    expect(bS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -2, GP 14, GC 16)');
   });
 
   it('NÃO gera empate técnico quando saldo de games é diferente', () => {
@@ -343,8 +336,8 @@ describe('S8-T04 - Regressão: Cenário do Bug do Usuário (2 atletas empatados 
     // p1 e p2 NÃO devem dizer que desempataram um contra o outro por Saldo de Games
     expect(s1.isTechnicalTie).toBe(true);
     expect(s2.isTechnicalTie).toBe(true);
-    expect(s1.tieBreakNote).toBe('Empate técnico (critérios iguais; V 2, SG 0, GP 17, GC 17)');
-    expect(s2.tieBreakNote).toBe('Empate técnico (critérios iguais; V 2, SG 0, GP 17, GC 17)');
+    expect(s1.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 2, SG 0, GP 17, GC 17)');
+    expect(s2.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 2, SG 0, GP 17, GC 17)');
 
     // Ambos devem compartilhar a mesma posição (mesmo rank)
     expect(s1.rank).toBe(s2.rank);
@@ -557,5 +550,419 @@ describe('S8-T06 - Opções de Desempate Técnico: Alfabético, Sorteio e Rank C
     expect(s3C.tieBreakNote).toBe('Desempate por sorteio (ganhador; ordem 2; V 2, SG 0, GP 20, GC 20)');
     expect(s3A.tieBreakNote).toBe('Desempate por sorteio (ordem 3; V 2, SG 0, GP 20, GC 20)');
     expect(s3B.tieBreakNote).toBe('Desempate por sorteio (V 2, SG 0, GP 20, GC 20)');
+  });
+});
+
+describe('S8-T07 - Regras oficiais Super 8 Individual (6 critérios sem % de games)', () => {
+  it('prioriza saldo geral (2º) e games pró (3º) antes de confronto direto (4º e 5º)', () => {
+    const a = makeEntry('Ana');
+    const b = makeEntry('Bruno');
+    const c = makeEntry('Carlos');
+    const pX = makeEntry('PX');
+    const pY = makeEntry('PY');
+    const entries = [a, b, c];
+
+    // Bruno vence Ana no H2H (4/3), mas Ana vence Carlos por 7/0 e Bruno perde de Carlos por 0/7
+    // Ana: 1V, GP 10, GC 4, SG +6
+    // Bruno: 1V, GP 4, GC 10, SG -6
+    const matches: TournamentMatch[] = [
+      makeMatch('m1', b, pX, a, pY, '4/3', true),
+      makeMatch('m2', a, pX, c, pY, '7/0', true),
+      makeMatch('m3', c, pX, b, pY, '7/0', true),
+    ];
+
+    const standings = calculateSuper8PlayerStandings(entries, matches, 'wins');
+    const aS = standings.find((s) => s.entry.name === 'Ana')!;
+    const bS = standings.find((s) => s.entry.name === 'Bruno')!;
+
+    expect(aS.rank).toBeLessThan(bS.rank!);
+    expect(aS.tieBreakNote).toContain('saldo geral de games');
+  });
+
+  it('usa games pró (3º) antes de confronto direto (4º) quando saldo geral é igual', () => {
+    const a = makeEntry('Ana');
+    const b = makeEntry('Bruno');
+    const c = makeEntry('Carlos');
+    const d = makeEntry('Diego');
+    const pX = makeEntry('PX');
+    const pY = makeEntry('PY');
+    const allEntries = [a, b, c, d];
+    const matches: TournamentMatch[] = [
+      makeMatch('m1', b, pX, a, pY, '6/3', true), // B vence A (+3 / -3)
+      makeMatch('m2', a, pX, c, pY, '7/1', true), // A vence C (+6)
+      makeMatch('m3', d, pX, a, pY, '6/4', true), // D vence A (-2) -> A: 1V, GP=14, GC=13, SG=+1
+      makeMatch('m4', c, pX, b, pY, '4/3', true), // C vence B (-1)
+      makeMatch('m5', d, pX, b, pY, '4/3', true), // D vence B (-1) -> B: 1V, GP=12, GC=11, SG=+1
+      makeMatch('m6', c, pX, d, pY, '6/4', true), // C e D com 2V
+    ];
+
+    const standings = calculateSuper8PlayerStandings(allEntries, matches, 'wins');
+    const aS = standings.find((s) => s.entry.name === 'Ana')!;
+    const bS = standings.find((s) => s.entry.name === 'Bruno')!;
+
+    expect(aS.wins).toBe(1);
+    expect(bS.wins).toBe(1);
+    expect(aS.gamesDiff).toBe(1);
+    expect(bS.gamesDiff).toBe(1);
+    expect(aS.gamesWon).toBe(14);
+    expect(bS.gamesWon).toBe(12);
+    // Mesmo Bruno tendo vencido Ana no confronto direto, Ana fica à frente por Games Pró (3º critério)!
+    expect(aS.rank).toBeLessThan(bS.rank!);
+    expect(aS.tieBreakNote).toBe('Desempate por games pró: 14');
+    expect(bS.tieBreakNote).toBe('Desempate por games pró: 12');
+  });
+
+  it('usa saldo de games nos confrontos diretos (5º) quando os 2 empatam nos 3 primeiros e em vitórias diretas', () => {
+    const a = makeEntry('Ana');
+    const b = makeEntry('Bruno');
+    const c = makeEntry('Carlos');
+    const d = makeEntry('Diego');
+    const pX = makeEntry('PX');
+    const pY = makeEntry('PY');
+    const fourEntries = [a, b, c, d];
+    const balancedMatches: TournamentMatch[] = [
+      makeMatch('m1', a, pX, b, pY, '6/2', true), // A vence B
+      makeMatch('m2', b, pX, a, pY, '5/3', true), // B vence A -> H2H: 1-1; A 9-7 (+2), B 7-9 (-2)
+      makeMatch('m3', c, pX, a, pY, '6/2', true), // C vence A -> A: 2-6
+      makeMatch('m4', a, pX, d, pY, '6/4', true), // A vence D -> A total: 2V, 17-17 (0)
+      makeMatch('m5', b, pX, c, pY, '6/2', true), // B vence C -> B: 6-2
+      makeMatch('m6', d, pX, b, pY, '6/4', true), // D vence B -> B total: 2V, 17-17 (0)
+      makeMatch('m7', c, pX, d, pY, '6/0', true),
+      makeMatch('m8', d, pX, c, pY, '6/0', true),
+    ];
+
+    const standings = calculateSuper8PlayerStandings(fourEntries, balancedMatches, 'wins');
+    const aS = standings.find((s) => s.entry.name === 'Ana')!;
+    const bS = standings.find((s) => s.entry.name === 'Bruno')!;
+
+    expect(aS.wins).toBe(bS.wins);
+    expect(aS.gamesDiff).toBe(bS.gamesDiff);
+    expect(aS.gamesWon).toBe(bS.gamesWon);
+    expect(aS.rank).toBeLessThan(bS.rank!);
+    expect(aS.tieBreakNote).toBe('Desempate por saldo de games no confronto direto: vitórias diretas empatadas 1–1; saldo +2 (9–7)');
+    expect(bS.tieBreakNote).toBe('Desempate por saldo de games no confronto direto: vitórias diretas empatadas 1–1; saldo -2 (7–9)');
+  });
+
+  it('quando 3 ou mais atletas empatam nos 3 primeiros critérios, NÃO aplica confronto direto e vai direto para sorteio', () => {
+    const a = makeEntry('Ana');
+    const b = makeEntry('Bruno');
+    const c = makeEntry('Carlos');
+    const d = makeEntry('Diego');
+    const pX = makeEntry('PX');
+    const pY = makeEntry('PY');
+    const entries = [a, b, c, d];
+
+    // Ana venceu Bruno e Carlos no H2H, mas todos os 3 (A, B, C) terminam com exatamente:
+    // 2 vitórias, SG = 0, GP = 14, GC = 14!
+    // Como há 3 atletas empatados nos 3 primeiros critérios, NÃO se aplica confronto direto: vai direto para Sorteio!
+    const matches: TournamentMatch[] = [
+      makeMatch('m1', a, pX, b, pY, '5/2', true), // A vence B (+3)
+      makeMatch('m2', a, pX, c, pY, '5/2', true), // A vence C (+3)
+      makeMatch('m3', d, pX, a, pY, '6/2', true), // D vence A (-4)
+      makeMatch('m4', d, pX, a, pY, '4/2', true), // D vence A (-2) -> A: 2V, GP=14, GC=14, SG=0
+
+      makeMatch('m5', b, pX, c, pY, '7/2', true), // B vence C (+5)
+      makeMatch('m6', b, pX, d, pY, '4/2', true), // B vence D (+2)
+      makeMatch('m7', d, pX, b, pY, '5/1', true), // D vence B (-4) -> B: 2V, GP=14, GC=14, SG=0
+
+      makeMatch('m8', c, pX, d, pY, '6/2', true), // C vence D (+4)
+      makeMatch('m9', c, pX, d, pY, '4/0', true), // C vence D (+4) -> C: 2V, GP=14, GC=14, SG=0
+    ];
+
+    const standings = calculateSuper8PlayerStandings(entries, matches, 'wins');
+    const aS = standings.find((s) => s.entry.name === 'Ana')!;
+    const bS = standings.find((s) => s.entry.name === 'Bruno')!;
+    const cS = standings.find((s) => s.entry.name === 'Carlos')!;
+
+    expect(aS.wins).toBe(2);
+    expect(bS.wins).toBe(2);
+    expect(cS.wins).toBe(2);
+    expect(aS.gamesDiff).toBe(0);
+    expect(bS.gamesDiff).toBe(0);
+    expect(cS.gamesDiff).toBe(0);
+    expect(aS.gamesWon).toBe(14);
+    expect(bS.gamesWon).toBe(14);
+    expect(cS.gamesWon).toBe(14);
+
+    // Todos os 3 ficam empatados aguardando sorteio, sem usar confronto direto
+    expect(aS.isTechnicalTie).toBe(true);
+    expect(bS.isTechnicalTie).toBe(true);
+    expect(cS.isTechnicalTie).toBe(true);
+    expect(aS.rank).toBe(bS.rank);
+    expect(bS.rank).toBe(cS.rank);
+    expect(aS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 2, SG 0, GP 14, GC 14)');
+  });
+
+  it('quando 3 atletas empatam em vitórias mas SG isola 2 atletas com mesmo SG e GP, aplica confronto direto apenas entre os 2', () => {
+    const a = makeEntry('Ana');
+    const b = makeEntry('Bruno');
+    const c = makeEntry('Carlos');
+    const d = makeEntry('Diego');
+    const pX = makeEntry('PX');
+    const pY = makeEntry('PY');
+    const entries = [a, b, c, d];
+
+    // A, B, C têm 1 vitória cada; A tem SG +2 (fica à frente); B e C têm SG -2 e GP 10 -> aplicam H2H entre si!
+    const finalMatches: TournamentMatch[] = [
+      makeMatch('m1', a, pX, d, pY, '7/1', true),
+      makeMatch('m2', d, pX, a, pY, '6/2', true),
+      makeMatch('m3', b, pX, c, pY, '6/4', true), // B vence C no H2H
+      makeMatch('m4', d, pX, b, pY, '8/4', true), // B: 1V, GP=10, GC=12, SG=-2
+      makeMatch('m5', c, pX, d, pY, '4/3', true), // C: +1
+      makeMatch('m6', d, pX, c, pY, '3/2', true), // C: -1 -> C: 1V, GP=10, GC=12, SG=-2
+    ];
+
+    const standings = calculateSuper8PlayerStandings(entries, finalMatches, 'wins');
+    const aS = standings.find((s) => s.entry.name === 'Ana')!;
+    const bS = standings.find((s) => s.entry.name === 'Bruno')!;
+    const cS = standings.find((s) => s.entry.name === 'Carlos')!;
+
+    expect(aS.rank).toBeLessThan(bS.rank!);
+    expect(bS.rank).toBeLessThan(cS.rank!);
+    expect(bS.tieBreakNote).toBe('Desempate por vitórias no confronto direto: 1–0');
+    expect(cS.tieBreakNote).toBe('Desempate por vitórias no confronto direto: 0–1');
+  });
+
+  it('resolveIndividualStandingsOptions força Sorteio e remove % de games só no Super 8 Individual, sem alterar Ranking nem Super 8 duplas', () => {
+    const category: EventCategory = {
+      id: 'cat1',
+      name: 'Geral',
+      format: 'Duplas',
+      priority: 1,
+      sportId: 'beach_tennis',
+      abbreviation: 'G',
+      technicalTieBreak: 'Rank compartilhado',
+    };
+
+    const super8IndEvent: TournamentEvent = {
+      pin: 'S8I',
+      name: 'Super 8 Individual',
+      active: true,
+      createdAt: 1,
+      eventType: 'Super 8 individual',
+      technicalTieBreak: 'Rank compartilhado',
+    };
+    const super8DuplasEvent: TournamentEvent = {
+      ...super8IndEvent,
+      pin: 'S8D',
+      eventType: 'Super 8 duplas',
+    };
+    const rankingEvent: TournamentEvent = {
+      ...super8IndEvent,
+      pin: 'RNK',
+      eventType: 'Ranking',
+    };
+
+    expect(resolveIndividualStandingsOptions(category, super8IndEvent)).toEqual({
+      scoringMode: 'wins',
+      technicalTieBreak: 'Sorteio',
+      drawWinners: [],
+      includeGamesPctTieBreak: false,
+    });
+    expect(resolveIndividualStandingsOptions(category, super8DuplasEvent)).toEqual({
+      scoringMode: 'wins',
+      technicalTieBreak: 'Rank compartilhado',
+      drawWinners: [],
+      includeGamesPctTieBreak: true,
+    });
+    expect(resolveIndividualStandingsOptions(category, rankingEvent)).toEqual({
+      scoringMode: 'rankingPoints',
+      technicalTieBreak: 'Rank compartilhado',
+      drawWinners: [],
+      includeGamesPctTieBreak: true,
+    });
+
+    const super8Criteria = getCategoryTieBreakCriteria(super8IndEvent, category, 1);
+    expect(super8Criteria).toEqual([
+      '1. Maior número de vitórias.',
+      '2. Maior saldo geral de games (games pró menos games contra).',
+      '3. Maior número de games pró.',
+      '4. Confronto direto, exclusivamente quando houver exatamente dois atletas empatados nos três critérios anteriores.',
+      '5. Maior saldo de games nos confrontos diretos, caso cada atleta tenha vencido a mesma quantidade de confrontos.',
+      '6. Sorteio, quando permanecer o empate ou quando houver três ou mais atletas empatados.',
+    ]);
+
+    const duplasCriteria = getCategoryTieBreakCriteria(super8DuplasEvent, category, 1);
+    expect(duplasCriteria).toHaveLength(7);
+    expect(duplasCriteria[5]).toContain('percentual de games pró');
+
+    const super8PdfHtml = renderCategoryCalculationPagesHtml(super8IndEvent, category, [], [], [], super8Criteria).join('');
+    expect(super8PdfHtml).not.toContain('% games pró');
+
+    const duplasPdfHtml = renderCategoryCalculationPagesHtml(super8DuplasEvent, category, [], [], [], duplasCriteria).join('');
+    expect(duplasPdfHtml).toContain('% games pró');
+  });
+});
+
+describe('S8-T08 - Super 8 Duplas Fixas (scoreTarget === Time, 5 critérios)', () => {
+  const makeFixedPair = (id: string, teamNumber: number, name1: string, name2: string): TournamentPair => ({
+    id,
+    categoryId: 'cat1',
+    teamNumber,
+    teamCode: String(teamNumber).padStart(3, '0'),
+    p1: makeEntry(name1),
+    p2: makeEntry(name2),
+  });
+
+  const makeFixedMatch = (
+    id: string,
+    p1: TournamentPair,
+    p2: TournamentPair,
+    g1: number,
+    g2: number
+  ): TournamentMatch => ({
+    id,
+    status: 'finished',
+    categoryId: 'cat1',
+    matchNumber: Number(id.replace(/\D/g, '')) || 1,
+    matchCode: id,
+    phase: 'rodada1',
+    scores: [{ p1: g1, p2: g2 }],
+    result: `${g1}x${g2}`,
+    pair1Id: p1.id,
+    pair2Id: p2.id,
+    pair1: p1,
+    pair2: p2,
+    winnerPairId: g1 > g2 ? p1.id : p2.id,
+  });
+
+  it('prioriza Saldo Geral de Games (2º) sobre Confronto Direto (4º) no cenário do print', () => {
+    const lucianaPaschoal = makeFixedPair('t27', 27, 'Luciana', 'Paschoal');
+    const marciaVinicius = makeFixedPair('t24', 24, 'Marcia', 'Vinicius');
+    const dupla3 = makeFixedPair('t3', 3, 'Dupla3A', 'Dupla3B');
+    const dupla4 = makeFixedPair('t4', 4, 'Dupla4A', 'Dupla4B');
+
+    // Ambas com 6 vitórias e 1 derrota; Luciana & Paschoal venceram Marcia & Vinicius no confronto direto,
+    // mas Marcia & Vinicius têm maior saldo geral de games (+17 vs +15).
+    const matches: TournamentMatch[] = [
+      makeFixedMatch('m1', lucianaPaschoal, marciaVinicius, 4, 3), // LP vence MV (+1)
+      // LP vence dupla3 x3 e dupla4 x3 com +14 total -> 6V 1D, GP 32, GC 17 (SG +15)
+      makeFixedMatch('m2', lucianaPaschoal, dupla3, 5, 2),
+      makeFixedMatch('m3', lucianaPaschoal, dupla3, 5, 2),
+      makeFixedMatch('m4', lucianaPaschoal, dupla3, 5, 2),
+      makeFixedMatch('m5', lucianaPaschoal, dupla4, 5, 2),
+      makeFixedMatch('m6', lucianaPaschoal, dupla4, 6, 1),
+      makeFixedMatch('m7', dupla3, lucianaPaschoal, 5, 2), // 1 derrota LP (-3) -> GP=32, GC=17, SG=+15
+      // MV vence outras 6 partidas com saldo +18 -> total com -1 do H2H = SG +17, GP 33, GC 16
+      makeFixedMatch('m8', marciaVinicius, dupla3, 5, 2),
+      makeFixedMatch('m9', marciaVinicius, dupla3, 5, 2),
+      makeFixedMatch('m10', marciaVinicius, dupla3, 5, 2),
+      makeFixedMatch('m11', marciaVinicius, dupla4, 5, 2),
+      makeFixedMatch('m12', marciaVinicius, dupla4, 5, 2),
+      makeFixedMatch('m13', marciaVinicius, dupla4, 5, 2),
+    ];
+
+    const standings = calculateSuper8FixedTeamStandings([lucianaPaschoal, marciaVinicius, dupla3, dupla4], matches);
+    const mv = standings.find((s) => s.pair.id === 't24')!;
+    const lp = standings.find((s) => s.pair.id === 't27')!;
+
+    expect(mv.wins).toBe(6);
+    expect(lp.wins).toBe(6);
+    expect(mv.gamesDiff).toBe(17);
+    expect(lp.gamesDiff).toBe(15);
+    expect(mv.rank).toBe(1);
+    expect(lp.rank).toBe(2);
+    expect(mv.tieBreakNote).toBe('Posição definida pelo saldo geral de games: +17 (33–16)');
+    expect(lp.tieBreakNote).toBe('Posição definida pelo saldo geral de games: +15 (32–17)');
+  });
+
+  it('usa Games Pró (3º) antes do Confronto Direto (4º) quando Saldo Geral empata', () => {
+    const d1 = makeFixedPair('d1', 1, 'A1', 'A2');
+    const d2 = makeFixedPair('d2', 2, 'B1', 'B2');
+    const d3 = makeFixedPair('d3', 3, 'C1', 'C2');
+    const d4 = makeFixedPair('d4', 4, 'D1', 'D2');
+
+    // d2 vence d1 no H2H (6/3 -> +3 / -3), mas ambos terminam com 1V e SG +1; d1 tem GP 14 > d2 GP 12
+    const matches: TournamentMatch[] = [
+      makeFixedMatch('m1', d2, d1, 6, 3),
+      makeFixedMatch('m2', d1, d3, 7, 1),
+      makeFixedMatch('m3', d4, d1, 6, 4), // d1: 1V, GP=14, GC=13, SG=+1
+      makeFixedMatch('m4', d3, d2, 4, 3),
+      makeFixedMatch('m5', d4, d2, 4, 3), // d2: 1V, GP=12, GC=11, SG=+1
+      makeFixedMatch('m6', d3, d4, 6, 4),
+    ];
+
+    const standings = calculateSuper8FixedTeamStandings([d1, d2, d3, d4], matches);
+    const s1 = standings.find((s) => s.pair.id === 'd1')!;
+    const s2 = standings.find((s) => s.pair.id === 'd2')!;
+
+    expect(s1.gamesDiff).toBe(1);
+    expect(s2.gamesDiff).toBe(1);
+    expect(s1.rank).toBeLessThan(s2.rank);
+    expect(s1.tieBreakNote).toBe('Desempate por games pró: 14');
+    expect(s2.tieBreakNote).toBe('Desempate por games pró: 12');
+  });
+
+  it('usa Confronto Direto (4º) quando exatamente 2 duplas empatam em Vitórias, SG e GP, e sorteio (5º) quando 3+ empatam ou empate persiste', () => {
+    const d1 = makeFixedPair('d1', 1, 'A1', 'A2');
+    const d2 = makeFixedPair('d2', 2, 'B1', 'B2');
+    const d3 = makeFixedPair('d3', 3, 'C1', 'C2');
+    const d4 = makeFixedPair('d4', 4, 'D1', 'D2');
+
+    // 3 duplas empatadas em V=1, SG=0, GP=7 -> NÃO aplica confronto direto, vai direto para sorteio!
+    const h2hMatches: TournamentMatch[] = [
+      makeFixedMatch('m1', d1, d2, 4, 3),
+      makeFixedMatch('m2', d3, d1, 4, 3),
+      makeFixedMatch('m3', d2, d3, 4, 3),
+    ];
+    const threeWayStandings = calculateSuper8FixedTeamStandings([d1, d2, d3], h2hMatches);
+    expect(threeWayStandings.every((s) => s.isTechnicalTie)).toBe(true);
+    expect(threeWayStandings.every((s) => s.rank === 1)).toBe(true);
+    expect(threeWayStandings[0].tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG 0, GP 7, GC 7)');
+
+    const drawnThreeWay = calculateSuper8FixedTeamStandings([d1, d2, d3], h2hMatches, {
+      drawWinners: ['d2', 'd3'],
+    });
+    expect(drawnThreeWay.map((s) => s.pair.id)).toEqual(['d2', 'd3', 'd1']);
+    expect(drawnThreeWay.map((s) => s.rank)).toEqual([1, 2, 3]);
+
+    // Exatamente 2 duplas empatadas em V, SG e GP -> Confronto direto define
+    const twoWayMatches: TournamentMatch[] = [
+      makeFixedMatch('m1', d1, d2, 6, 4), // d1 vence d2 no H2H
+      makeFixedMatch('m2', d3, d1, 6, 4), // d1: 1V, GP=10, GC=10, SG=0
+      makeFixedMatch('m3', d2, d4, 6, 4), // d2: 1V, GP=10, GC=10, SG=0
+      makeFixedMatch('m4', d3, d4, 6, 1), // d3: 2V (+7) -> 1º isolado; d4: 0V (-7) -> 4º isolado
+    ];
+    const twoWayStandings = calculateSuper8FixedTeamStandings([d1, d2, d3, d4], twoWayMatches);
+    const s1 = twoWayStandings.find((s) => s.pair.id === 'd1')!;
+    const s2 = twoWayStandings.find((s) => s.pair.id === 'd2')!;
+
+    expect(s1.rank).toBe(2);
+    expect(s2.rank).toBe(3);
+    expect(s1.tieBreakNote).toBe('Desempate por confronto direto: 1–0');
+    expect(s2.tieBreakNote).toBe('Desempate por confronto direto: 0–1');
+  });
+
+  it('critérios e súmula PDF do Super 8 Duplas Fixas exibem exatamente os 5 critérios sem % de games', () => {
+    const fixedCategory: EventCategory = {
+      id: 'cat1',
+      name: 'Super 8 Misto',
+      format: 'Duplas',
+      priority: 1,
+      sportId: 'beach_tennis',
+      abbreviation: 'Sup8Mi_D',
+      scoreTarget: 'Time',
+    };
+    const super8Event: TournamentEvent = {
+      pin: 'S8F',
+      name: 'Super 8 Misto',
+      active: true,
+      createdAt: 1,
+      eventType: 'Super 8',
+    };
+
+    expect(isSuper8FixedTeamsCategory(fixedCategory, super8Event)).toBe(true);
+    const criteria = getCategoryTieBreakCriteria(super8Event, fixedCategory, 1);
+    expect(criteria).toEqual([
+      '1. Maior número de vitórias.',
+      '2. Maior saldo geral de games (games pró menos games contra).',
+      '3. Maior número de games pró.',
+      '4. Confronto direto, exclusivamente quando houver exatamente duas duplas empatadas nos três critérios anteriores.',
+      '5. Sorteio, quando permanecer o empate ou quando houver três ou mais duplas empatadas.',
+    ]);
+
+    const pdfHtml = renderCategoryCalculationPagesHtml(super8Event, fixedCategory, [], [], [], criteria).join('');
+    expect(pdfHtml).not.toContain('% games pró');
+    expect(pdfHtml).not.toContain('Saldo games confronto direto');
   });
 });

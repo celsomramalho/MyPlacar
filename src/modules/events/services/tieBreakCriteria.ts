@@ -1,4 +1,10 @@
 import type { EventCategory, TournamentEvent } from '../types';
+import {
+  isSuper8DuplasEvent,
+  isSuper8Event,
+  isSuper8FixedTeamsCategory,
+  isSuper8IndividualRotatingCategory,
+} from './eventTypeHelpers';
 
 export const getCategoryTieBreakCriteria = (
   event: TournamentEvent,
@@ -6,10 +12,34 @@ export const getCategoryTieBreakCriteria = (
   sets = Number(event.setsCount || event.config?.sets || 1),
 ): string[] => {
   const scoreTarget = category.scoreTarget || event.scoreTarget || 'Inscrito';
-  const isSuper8 = (event.eventType || '').toLowerCase().includes('super 8');
+  const isSuper8Individual = isSuper8IndividualRotatingCategory(category, event);
+  const isSuper8FixedTeams = isSuper8FixedTeamsCategory(category, event);
+  const isSuper8Duplas = isSuper8DuplasEvent(event);
+  const isSuper8 = isSuper8Event(event) || isSuper8Duplas;
   const technical = category.technicalTieBreak || event.technicalTieBreak || 'rank compartilhado';
 
-  if (isSuper8 && scoreTarget === 'Inscrito') {
+  if (isSuper8Individual) {
+    return [
+      '1. Maior número de vitórias.',
+      '2. Maior saldo geral de games (games pró menos games contra).',
+      '3. Maior número de games pró.',
+      '4. Confronto direto, exclusivamente quando houver exatamente dois atletas empatados nos três critérios anteriores.',
+      '5. Maior saldo de games nos confrontos diretos, caso cada atleta tenha vencido a mesma quantidade de confrontos.',
+      '6. Sorteio, quando permanecer o empate ou quando houver três ou mais atletas empatados.',
+    ];
+  }
+
+  if (isSuper8FixedTeams) {
+    return [
+      '1. Maior número de vitórias.',
+      '2. Maior saldo geral de games (games pró menos games contra).',
+      '3. Maior número de games pró.',
+      '4. Confronto direto, exclusivamente quando houver exatamente duas duplas empatadas nos três critérios anteriores.',
+      '5. Sorteio, quando permanecer o empate ou quando houver três ou mais duplas empatadas.',
+    ];
+  }
+
+  if (isSuper8Duplas && scoreTarget === 'Inscrito') {
     return [
       '1. Maior número de vitórias.',
       '2. Maior saldo geral de games (games pró menos games contra).',

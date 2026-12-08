@@ -8,16 +8,24 @@ export interface RegistrationPeriodInfo {
   message: string;
 }
 
+export const isEventFinished = (
+  event?: Pick<TournamentEvent, 'eventStatus'> | null
+): boolean => event?.eventStatus === 'Finalizado';
+
 /**
  * Avalia se o período de inscrições de um evento está aberto.
  * Compara as datas startDate e endDate no fuso horário local (formato YYYY-MM-DD).
  */
 export const getRegistrationPeriodStatus = (
-  event: Pick<TournamentEvent, 'startDate' | 'endDate' | 'active'>,
+  event: Pick<TournamentEvent, 'startDate' | 'endDate' | 'active' | 'eventStatus'>,
   now = new Date()
 ): RegistrationPeriodInfo => {
   if (event.active === false) {
     return { status: 'closed', isOpen: false, message: 'Evento inativo' };
+  }
+
+  if (isEventFinished(event)) {
+    return { status: 'closed', isOpen: false, message: 'Evento finalizado' };
   }
 
   // Data local do cliente no formato YYYY-MM-DD
@@ -58,7 +66,7 @@ export const getRegistrationPeriodStatus = (
 };
 
 export const isRegistrationPeriodOpen = (
-  event: Pick<TournamentEvent, 'startDate' | 'endDate' | 'active'>,
+  event: Pick<TournamentEvent, 'startDate' | 'endDate' | 'active' | 'eventStatus'>,
   now = new Date()
 ): boolean => {
   return getRegistrationPeriodStatus(event, now).isOpen;

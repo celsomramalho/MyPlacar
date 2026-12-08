@@ -10,7 +10,13 @@ import type {
 import { calculateQueueState } from '@modules/events/domain/queue';
 import { calculateSuper8PlayerStandings } from '@modules/events/services/matchProgression';
 import {
+  isSuper8FixedTeamsCategory,
+  resolveCategoryTechnicalTieDrawWinners,
+  resolveIndividualStandingsOptions,
+} from '@modules/events/services/eventTypeHelpers';
+import {
   calculateBracketStandings,
+  calculateSuper8FixedTeamStandings,
   type TeamStanding,
 } from '../engine/bracketProgressionEngine';
 import {
@@ -151,30 +157,17 @@ export function useCategoryBoard({
 
   const playerStandings = useMemo(() => {
     if (!isIndividualRanking || !selectedCategory) return [];
-    const drawWinners =
-      selectedCategory.technicalTieDrawWinners ||
-      (selectedCategory.id && event?.technicalTieDrawWinners
-        ? event.technicalTieDrawWinners[selectedCategory.id]
-        : undefined) ||
-      [];
     return calculateSuper8PlayerStandings(
       categoryEntries,
       categoryMatches,
-      {
-        scoringMode: isRanking ? 'rankingPoints' : 'wins',
-        technicalTieBreak: selectedCategory.technicalTieBreak || event?.technicalTieBreak || 'Rank Compartilhado',
-        drawWinners,
-      }
+      resolveIndividualStandingsOptions(selectedCategory, event)
     );
   }, [
     isIndividualRanking,
-    isRanking,
     selectedCategory,
     categoryEntries,
     categoryMatches,
-    event?.technicalTieBreak,
-    selectedCategory?.technicalTieBreak,
-    event?.technicalTieDrawWinners,
+    event,
   ]);
 
   const playerStandingsMap = useMemo(() => {
@@ -348,9 +341,11 @@ export function useCategoryBoard({
   );
 
   const super8FixedStandings = useMemo(() => {
-    if (selectedCategory?.scoreTarget !== 'Time') return [];
-    return calculateBracketStandings(categoryPairs, super8FixedMatches, totalSets);
-  }, [selectedCategory?.scoreTarget, categoryPairs, super8FixedMatches, totalSets]);
+    if (!isSuper8FixedTeamsCategory(selectedCategory, event)) return [];
+    return calculateSuper8FixedTeamStandings(categoryPairs, super8FixedMatches, {
+      drawWinners: resolveCategoryTechnicalTieDrawWinners(selectedCategory, event),
+    });
+  }, [selectedCategory, event, categoryPairs, super8FixedMatches]);
 
   const super8FixedStandingsMap = useMemo(
     () => new Map<string, TeamStanding>(super8FixedStandings.map((s) => [s.pair.id, s])),

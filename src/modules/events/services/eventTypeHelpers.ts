@@ -1,4 +1,4 @@
-import type { EventCategory, TournamentEvent } from '../types';
+import type { EventCategory, Super8StandingsOptions, TournamentEvent } from '../types';
 
 /**
  * Identifica se um evento é do tipo Ranking.
@@ -76,4 +76,76 @@ export const isIndividualScoreCategory = (
 ): boolean => {
   if (category?.scoreTarget) return category.scoreTarget === 'Inscrito';
   return isIndividualScoreEvent(event);
+};
+
+/**
+ * Identifica especificamente uma categoria de Super 8 individual (duplas rotativas),
+ * excluindo Super 8 duplas, Super 8 com duplas fixas (scoreTarget === 'Time') e Ranking.
+ */
+export const isSuper8IndividualRotatingCategory = (
+  category?: Partial<EventCategory> | null,
+  event?: Partial<TournamentEvent> | null
+): boolean => {
+  return isSuper8Event(event) && isIndividualScoreCategory(category, event);
+};
+
+/**
+ * Identifica especificamente uma categoria de Super 8 com duplas fixas (scoreTarget === 'Time'),
+ * excluindo Super 8 individual rotativo, Super 8 duplas, Ranking e chaves comuns.
+ */
+export const isSuper8FixedTeamsCategory = (
+  category?: Partial<EventCategory> | null,
+  event?: Partial<TournamentEvent> | null
+): boolean => {
+  return isSuper8Event(event) && !isIndividualScoreCategory(category, event);
+};
+
+/**
+ * Resolve os ganhadores do sorteio manual de desempate técnico da categoria/evento.
+ */
+export const resolveCategoryTechnicalTieDrawWinners = (
+  category?: Partial<EventCategory> | null,
+  event?: Partial<TournamentEvent> | null
+): string[] => {
+  return (
+    category?.technicalTieDrawWinners ||
+    (category?.id && event?.technicalTieDrawWinners
+      ? event.technicalTieDrawWinners[category.id]
+      : undefined) ||
+    []
+  );
+};
+
+/**
+ * Resolve as opções de cálculo de classificação individual conforme o formato do evento/categoria.
+ * Super 8 individual (duplas rotativas) aplica exclusivamente os 6 critérios oficiais com Sorteio no 6º critério.
+ */
+export const resolveIndividualStandingsOptions = (
+  category?: Partial<EventCategory> | null,
+  event?: Partial<TournamentEvent> | null
+): Super8StandingsOptions => {
+  const isRanking = isRankingEvent(event);
+  const isSuper8Individual = isSuper8IndividualRotatingCategory(category, event);
+  const drawWinners =
+    category?.technicalTieDrawWinners ||
+    (category?.id && event?.technicalTieDrawWinners
+      ? event.technicalTieDrawWinners[category.id]
+      : undefined) ||
+    [];
+
+  if (isSuper8Individual) {
+    return {
+      scoringMode: 'wins',
+      technicalTieBreak: 'Sorteio',
+      drawWinners,
+      includeGamesPctTieBreak: false,
+    };
+  }
+
+  return {
+    scoringMode: isRanking ? 'rankingPoints' : 'wins',
+    technicalTieBreak: category?.technicalTieBreak || event?.technicalTieBreak || 'Rank Compartilhado',
+    drawWinners,
+    includeGamesPctTieBreak: true,
+  };
 };

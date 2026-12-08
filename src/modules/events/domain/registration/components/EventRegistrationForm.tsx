@@ -30,7 +30,7 @@ import { useRegistrationForm } from '../hooks/useRegistrationForm';
 import { useRegistrationPayment } from '../hooks/useRegistrationPayment';
 import { reconcileLegacyPendingPaymentAmounts } from '../engine/pricingEngine';
 import { loadMercadoPagoSecurityScript } from '@modules/events/services/mercadoPagoCheckout';
-import { getRegistrationPeriodStatus } from '@modules/events/services/eventRegistrationPeriod';
+import { getRegistrationPeriodStatus, isEventFinished } from '@modules/events/services/eventRegistrationPeriod';
 import type { RegistrationStep } from '../types';
 import {
   AthleteIdentityStep,
@@ -84,8 +84,10 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   onProfileSync,
 }) => {
   const isAdmin = mode === 'admin';
+  const isFinishedForAthlete = mode === 'user' && isEventFinished(event);
+  const effectiveReadOnly = readOnly || isFinishedForAthlete;
   const shouldLoadMercadoPagoSecurity =
-    event.paymentType === 'mercadopago' && getRegistrationPeriodStatus(event).isOpen;
+    !effectiveReadOnly && event.paymentType === 'mercadopago' && getRegistrationPeriodStatus(event).isOpen;
   const hasExistingRealUser = Boolean(
     entry.email &&
     !entry.email.toLowerCase().includes('@simplificada.local') &&
@@ -146,6 +148,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     mode,
     initialStep: 'identity',
     isNew,
+    readOnly: effectiveReadOnly,
   });
 
   const payment = useRegistrationPayment({
@@ -155,6 +158,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     dueAmount: form.pricing.dueAmount,
     loadDeviceFingerprint: shouldLoadMercadoPagoSecurity,
     onPaymentApproved: async () => {
+      if (effectiveReadOnly) return;
       const submission = form.getSubmissionEntry();
       submission.paymentStatus = 'Confirmado';
       await onSave(submission);
@@ -222,7 +226,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
 
   // ── Formação de Time ─────────────────────────────────────────────────────────
   const handleFormTeam = useCallback(async (categoryId: string, partnerEntry: TournamentEntry) => {
-    if (!onUpdateEvent || !canFormTeamAtRegistration) return;
+    if (effectiveReadOnly || !onUpdateEvent || !canFormTeamAtRegistration) return;
 
     const isSelfCancelled = Boolean(entry.disabled || entry.paymentStatus === 'Cancelado');
     if (isSelfCancelled || partnerEntry.disabled || partnerEntry.paymentStatus === 'Cancelado') {
@@ -344,19 +348,23 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     } else {
       setFeedback('Dupla confirmada e salva! Preencha os dados do parceiro da outra categoria para continuar.');
     }
-  }, [canFormTeamAtRegistration, entry, event, form, onSave, onSaveDraft, onUpdateEvent]);
+  }, [canFormTeamAtRegistration, effectiveReadOnly, entry, event, form, onSave, onSaveDraft, onUpdateEvent]);
 
   const isStepBeforePayment =
     (form.currentStep === 'categories' && !form.requiresPartnerDetails && !canFormTeamAtRegistration) ||
     form.currentStep === 'partners';
 
   const isNextDisabled =
-    readOnly ||
-    (isStepBeforePayment && isSubmitting) ||
-    ((isStepBeforePayment || form.currentStep === 'categories') && form.formData.categoryIds.length === 0);
+    !effectiveReadOnly &&
+    ((isStepBeforePayment && isSubmitting) ||
+      ((isStepBeforePayment || form.currentStep === 'categories') && form.formData.categoryIds.length === 0));
 
   const handleNext = async () => {
     setFeedback(null);
+    if (effectiveReadOnly) {
+      form.goToNextStep();
+      return;
+    }
     const validation = form.isStepValid(form.currentStep);
     if (!validation.isValid) {
       showAlert(validation.error || 'Preencha os campos obrigatórios.');
@@ -420,6 +428,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
     paymentId: string,
     newStatus: PaymentReviewStatus
   ) => {
+    if (effectiveReadOnly) return;
     setFeedback(null);
     const currentSubmission = form.getSubmissionEntry();
     let currentPayments: PaymentItem[] =
@@ -495,6 +504,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   };
 
   const handleDeletePaymentItem = async (paymentId: string) => {
+    if (effectiveReadOnly) return;
     setFeedback(null);
     const currentSubmission = form.getSubmissionEntry();
     const currentPayments: PaymentItem[] =
@@ -547,6 +557,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   };
 
   const handleSubmit = async () => {
+    if (effectiveReadOnly) return;
     setFeedback(null);
     const identityValidation = form.isStepValid('identity');
     if (!identityValidation.isValid) {
@@ -712,6 +723,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   };
 
   const handleConfirmUser = async (user: FirebaseUserByPin) => {
+    if (effectiveReadOnly) return;
     setFeedback(null);
     setIsConfirmedUserBound(true);
     if (user.name) form.updateField('name', user.name);
@@ -757,6 +769,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
 
   const handleGenderChange = useCallback(
     async (newGender: 'M' | 'F') => {
+      if (effectiveReadOnly) return;
       form.updateField('gender', newGender);
 
       const targetEmail = (userProfile?.email || form.formData.email || '').toLowerCase().trim();
@@ -772,7 +785,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
         onProfileSync?.({ gender: newGender });
       }
     },
-    [form, userProfile?.email, onProfileSync]
+    [effectiveReadOnly, form, userProfile?.email, onProfileSync]
   );
 
   const isPreRegistered = Boolean(
@@ -797,7 +810,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
   };
 
   const canAccessStep = (stepKey: RegistrationStep): boolean => {
-    if (!isNew) return true;
+    if (effectiveReadOnly || !isNew) return true;
     const targetIdx = registrationSteps.indexOf(stepKey);
     const currentIdx = registrationSteps.indexOf(form.currentStep);
     // Pode sempre acessar etapas que já alcançou ou anteriores
@@ -895,6 +908,14 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
         )}
       </div>
 
+      {/* Aviso de Modo Somente Leitura (Evento Finalizado) */}
+      {isFinishedForAthlete && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800 flex items-center gap-2 animate-in fade-in">
+          <AlertCircle size={15} className="shrink-0 text-amber-600" />
+          <span>Evento finalizado. Modo somente leitura: não é possível alterar ou cancelar a inscrição.</span>
+        </div>
+      )}
+
       {/* Alerta de Feedback */}
       {feedback && (
         <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-2 animate-in fade-in">
@@ -910,12 +931,12 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
             formData={form.formData}
             updateField={form.updateField}
             isAdmin={isAdmin}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             isSimplified={form.isSimplified}
             nameConflictWarning={form.nameConflictWarning}
             emailConflictWarning={form.emailConflictWarning}
             disableIdentity={disableIdentity || isConfirmedUserBound}
-            onConfirmUser={handleConfirmUser}
+            onConfirmUser={!effectiveReadOnly ? handleConfirmUser : undefined}
           />
         )}
 
@@ -923,10 +944,12 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
           <EventInformationStep
             event={event}
             accepted={form.formData.regulationAccepted}
-            onToggleAccept={() =>
-              form.updateField('regulationAccepted', !form.formData.regulationAccepted)
-            }
-            readOnly={readOnly}
+            onToggleAccept={() => {
+              if (!effectiveReadOnly) {
+                form.updateField('regulationAccepted', !form.formData.regulationAccepted);
+              }
+            }}
+            readOnly={effectiveReadOnly}
           />
         )}
 
@@ -938,12 +961,12 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
               toggleCategory={form.toggleCategory}
               categoryVacancyMap={form.categoryVacancyMap}
               pricing={form.pricing}
-              readOnly={readOnly}
+              readOnly={effectiveReadOnly}
               conflictingCategoryIds={form.conflictingCategoryIds}
               groupConflictCategoryIds={form.groupConflictCategoryIds}
               nickname={form.formData.nickname}
               gender={form.formData.gender || 'M'}
-              onGenderChange={handleGenderChange}
+              onGenderChange={!effectiveReadOnly ? handleGenderChange : undefined}
             />
           </div>
         )}
@@ -955,11 +978,11 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
             categoryPartners={form.formData.categoryPartners}
             updateCategoryPartner={form.updateCategoryPartner}
             allowUserTeamFormation={canFormTeamAtRegistration}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             getPartnerEntryForCategory={form.getPartnerEntryForCategory}
             getPairForCategory={form.getPairForCategory}
             getPairForEmailInCategory={form.getPairForEmailInCategory}
-            onFormTeam={onUpdateEvent ? handleFormTeam : undefined}
+            onFormTeam={!effectiveReadOnly && onUpdateEvent ? handleFormTeam : undefined}
             isSelfCancelled={isSelfCancelled}
             currentAthleteName={form.formData.nickname || form.formData.name || entry.nickname || entry.name || 'Atleta'}
           />
@@ -971,7 +994,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
             entry={{ ...entry, registrationId: form.formData.registrationId ?? entry.registrationId }}
             pricing={form.pricing}
             payment={payment}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             requiresReceipt={requiresReceipt}
             hasExistingReceipt={hasExistingReceipt}
             existingPayments={existingPayments}
@@ -979,8 +1002,8 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
             totalSubmitted={totalSubmitted}
             pendingAmount={pendingAmount}
             isAdmin={isAdmin}
-            onUpdatePaymentItemStatus={!readOnly ? handleUpdatePaymentItemStatus : undefined}
-            onDeletePaymentItem={!readOnly ? handleDeletePaymentItem : undefined}
+            onUpdatePaymentItemStatus={!effectiveReadOnly ? handleUpdatePaymentItemStatus : undefined}
+            onDeletePaymentItem={!effectiveReadOnly ? handleDeletePaymentItem : undefined}
           />
         )}
       </div>
@@ -988,10 +1011,10 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
       {/* Barra Inferior de Navegação e Ações */}
       <div className="flex items-center justify-between pt-4 border-t border-slate-100 flex-wrap gap-2">
         <div>
-          {onDelete && !isNew && (
+          {onDelete && !isNew && !(mode === 'user' && effectiveReadOnly) && (
             <button
               type="button"
-              disabled={readOnly || isSubmitting}
+              disabled={effectiveReadOnly || isSubmitting}
               onClick={onDelete}
               className="px-3.5 py-2 rounded-xl text-xs font-black text-rose-600 hover:bg-rose-50 border border-rose-200 flex items-center gap-1.5 transition-all"
             >
@@ -1024,7 +1047,7 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
               disabled={isNextDisabled}
               className="px-5 py-2.5 rounded-xl text-xs font-black bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-xs transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isStepBeforePayment ? (
+              {isStepBeforePayment && !effectiveReadOnly ? (
                 isSubmitting ? (
                   <>
                     <Loader2 size={16} className="animate-spin" />
@@ -1043,17 +1066,17 @@ export const EventRegistrationForm: React.FC<EventRegistrationFormProps> = ({
                 </>
               )}
             </button>
-          ) : (
+          ) : !effectiveReadOnly ? (
             <button
               type="button"
-              disabled={readOnly || isSubmitting}
+              disabled={effectiveReadOnly || isSubmitting}
               onClick={handleSubmit}
               className="px-6 py-2.5 rounded-xl text-xs font-black bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-2 shadow-xs transition-all active:scale-95 disabled:opacity-50"
             >
               <Check size={16} />
               {isSubmitting ? 'Salvando...' : 'Finalizar inscrição'}
             </button>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

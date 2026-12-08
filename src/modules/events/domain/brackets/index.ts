@@ -30,7 +30,9 @@ export {
 } from './engine/teamFormationEngine';
 export {
   calculateBracketStandings,
+  calculateSuper8FixedTeamStandings,
   updatePlayoffProgression,
+  type Super8FixedTeamStandingsOptions,
   type TeamStanding,
 } from './engine/bracketProgressionEngine';
 export {

@@ -5,6 +5,7 @@ import type {
   TournamentMatch,
   TournamentPair,
 } from '../types';
+import { isSuper8FixedTeamsCategory, isSuper8IndividualRotatingCategory } from './eventTypeHelpers';
 
 const escapeHtml = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -29,6 +30,8 @@ export const renderCategoryCalculationPagesHtml = (
   tieBreakCriteria: string[] = []
 ): string[] => {
   const scoreTarget = category.scoreTarget || event.scoreTarget || 'Inscrito';
+  const isSuper8Individual = isSuper8IndividualRotatingCategory(category, event);
+  const isSuper8FixedTeams = isSuper8FixedTeamsCategory(category, event);
   const isSuper8 = (event.eventType || '').toLowerCase().includes('super 8');
   const roundCount = new Set(
     matches
@@ -59,6 +62,8 @@ export const renderCategoryCalculationPagesHtml = (
   if (rosterPages.length === 0) rosterPages.push([]);
 
   return rosterPages.map((pageRoster, pageIndex) => {
+    const emptyDataColsCount = isSuper8FixedTeams ? 7 : isSuper8Individual ? 8 : 9;
+    const totalTableCols = emptyDataColsCount + 3;
     const rows = pageRoster.map((item) => {
       const victoryMarks = isSuper8 && roundCount > 0
         ? `<div class="win-circles">${Array.from({ length: roundCount }, () => '<span class="calc-circle"></span>').join('')}</div>`
@@ -66,7 +71,7 @@ export const renderCategoryCalculationPagesHtml = (
       const rosterNames = item.athletes.map((name, index) => `${index > 0 ? '<span class="checkin-join">&amp;</span>' : ''}<span class="checkin-person">${checkInMarker}<span>${escapeHtml(name)}</span></span>`).join('');
       return `<tr>
         <td>${escapeHtml(item.code)}</td><td><div class="checkin-roster">${item.prefix ? `<span class="checkin-prefix">${escapeHtml(item.prefix)}</span>` : ''}${rosterNames}</div></td><td>${victoryMarks}</td>
-        ${Array.from({ length: 9 }, () => '<td></td>').join('')}
+        ${Array.from({ length: emptyDataColsCount }, () => '<td></td>').join('')}
       </tr>`;
     }).join('');
 
@@ -78,13 +83,17 @@ export const renderCategoryCalculationPagesHtml = (
         <th>Código</th><th><span class="checkin-heading">${scoreTarget === 'Time' ? 'Time' : 'Inscrito'} <span>(+ check-in ${checkInMarker})</span></span></th>
         <th>Vitórias</th>
         <th>Games pró</th><th>Games contra</th><th>Saldo games</th>
-        <th>Vitórias confronto direto</th><th>Saldo games confronto direto</th><th>% games pró</th>
+        <th>Vitórias confronto direto</th>${isSuper8FixedTeams ? '' : '<th>Saldo games confronto direto</th>'}${isSuper8Individual || isSuper8FixedTeams ? '' : '<th>% games pró</th>'}
         <th>Sets pró</th><th>Sets contra</th><th>Saldo sets</th>
-      </tr></thead><tbody>${rows || '<tr><td colspan="12">Nenhum participante encontrado nesta categoria.</td></tr>'}</tbody></table>
+      </tr></thead><tbody>${rows || `<tr><td colspan="${totalTableCols}">Nenhum participante encontrado nesta categoria.</td></tr>`}</tbody></table>
       ${pageIndex === 0 && tieBreakCriteria.length > 0 ? `<section class="calculation-tie-break">
         <h3>Critérios de desempate</h3>
         <ol>${tieBreakCriteria.map((criterion) => `<li>${escapeHtml(criterion)}</li>`).join('')}</ol>
-        <div class="tie-break-note"><b>Como conferir:</b> na pontuação individual, quando exatamente dois participantes permanecem empatados após vitórias, saldo geral e games pró, compare primeiro as vitórias entre eles; persistindo o empate, compare o saldo de games desses confrontos. Anote a posição final e os valores considerados.</div>
+        <div class="tie-break-note">${isSuper8FixedTeams
+          ? '<b>Como conferir:</b> no Super 8 Duplas Fixas, após vitórias, saldo geral de games e games pró, o confronto direto aplica-se exclusivamente quando houver exatamente duas duplas empatadas nos três critérios anteriores. Persistindo o empate ou havendo três ou mais duplas empatadas, defina por sorteio. Anote a posição final e os valores considerados.'
+          : isSuper8Individual
+          ? '<b>Como conferir:</b> no Super 8 Individual, após vitórias, saldo geral de games e games pró, o confronto direto (vitórias e, se empatadas, saldo de games dos confrontos) aplica-se exclusivamente quando houver exatamente dois atletas empatados. Persistindo o empate ou havendo três ou mais atletas empatados, defina por sorteio. Anote a posição final e os valores considerados.'
+          : '<b>Como conferir:</b> na pontuação individual, quando exatamente dois participantes permanecem empatados após vitórias, saldo geral e games pró, compare primeiro as vitórias entre eles; persistindo o empate, compare o saldo de games desses confrontos. Anote a posição final e os valores considerados.'}</div>
         <table class="tie-break-log"><thead><tr><th>Posição</th><th>Participante / time</th><th>Critério aplicado</th><th>Valor considerado</th></tr></thead><tbody>${Array.from({ length: 8 }, () => '<tr><td></td><td></td><td></td><td></td></tr>').join('')}</tbody></table>
       </section>` : ''}
     </section>`;

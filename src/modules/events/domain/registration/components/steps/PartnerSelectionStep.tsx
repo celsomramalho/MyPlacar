@@ -61,6 +61,7 @@ export const PartnerSelectionStep: React.FC<PartnerSelectionStepProps> = ({
 
   const handleEmailLookup = useCallback(
     async (catId: string, email: string) => {
+      if (readOnly) return;
       const clean = email.trim();
       if (!clean || clean.length < 5 || !clean.includes('@') || clean === lastSearchEmailRef.current[catId]) return;
       lastSearchEmailRef.current[catId] = clean;
@@ -82,11 +83,11 @@ export const PartnerSelectionStep: React.FC<PartnerSelectionStepProps> = ({
         setSearchingCatId(null);
       }
     },
-    []
+    [readOnly]
   );
 
   const handleConfirmCandidate = () => {
-    if (!candidateUser || !targetCatId) return;
+    if (readOnly || !candidateUser || !targetCatId) return;
 
     const currentPartner = categoryPartners[targetCatId] || { name: '', email: '', phone: '' };
     const updatedPartner: CategoryPartnerInfo = {
@@ -126,7 +127,7 @@ export const PartnerSelectionStep: React.FC<PartnerSelectionStepProps> = ({
   if (doublesCategories.length === 0) return null;
 
   const handleFormTeam = async (categoryId: string, partnerEntry: TournamentEntry) => {
-    if (!onFormTeam || isForming) return;
+    if (readOnly || !onFormTeam || isForming) return;
     setIsForming(true);
     try {
       await onFormTeam(categoryId, partnerEntry);
@@ -172,6 +173,7 @@ export const PartnerSelectionStep: React.FC<PartnerSelectionStepProps> = ({
           // – ainda NÃO há par formado para o atleta nessa categoria
           // – o parceiro NÃO está em outro par na mesma categoria
           const canShowFormTeam = Boolean(
+            !readOnly &&
             !isSelfCancelled &&
             allowUserTeamFormation &&
             onFormTeam &&

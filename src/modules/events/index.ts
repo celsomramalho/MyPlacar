@@ -14,7 +14,7 @@ export { ParticipantMatchHistory, type ParticipantMatchHistoryProps } from './co
 export { TechnicalTieDrawModal, type TechnicalTieDrawModalProps } from './components/TechnicalTieDrawModal';
 export { EventRegistrationForm } from './domain/registration';
 export type { EventRegistration, TournamentConfig, TournamentEntry, TournamentEvent, TournamentMatch, TournamentPair } from './types';
-export { getRegistrationPeriodStatus, isRegistrationPeriodOpen, type RegistrationPeriodInfo, type RegistrationPeriodStatus } from './services/eventRegistrationPeriod';
-export { isRankingEvent, isSuper8Event, isSuper8IndividualEvent, isSuper8DuplasEvent, isSinglePlayerEvent, isIndividualScoreEvent, isIndividualScoreCategory } from './services/eventTypeHelpers';
+export { getRegistrationPeriodStatus, isEventFinished, isRegistrationPeriodOpen, type RegistrationPeriodInfo, type RegistrationPeriodStatus } from './services/eventRegistrationPeriod';
+export { isRankingEvent, isSuper8Event, isSuper8IndividualEvent, isSuper8DuplasEvent, isSinglePlayerEvent, isIndividualScoreEvent, isIndividualScoreCategory, isSuper8IndividualRotatingCategory, isSuper8FixedTeamsCategory, resolveCategoryTechnicalTieDrawWinners } from './services/eventTypeHelpers';
 export * from './domain/brackets';
 

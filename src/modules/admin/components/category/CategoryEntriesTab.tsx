@@ -182,7 +182,10 @@ export const CategoryEntriesTab: React.FC<CategoryEntriesTabProps> = ({
     if (rankA !== rankB) return rankA - rankB;
     return (a.name || a.nickname || '').localeCompare(b.name || b.nickname || '');
   }), [selectableEntries, playerStandingsMap]);
-  const technicalTieBreak = category.technicalTieBreak || event.technicalTieBreak;
+  const isSuper8IndividualRotating = isSuper8 && !isSuper8Duplas && (category.scoreTarget || event.scoreTarget || 'Inscrito') !== 'Time';
+  const technicalTieBreak = isSuper8IndividualRotating
+    ? 'Sorteio'
+    : (category.technicalTieBreak || event.technicalTieBreak);
   const pairHighlightColors = [
     'bg-amber-100/80 border-l-4 border-l-amber-400',
     'bg-green-200/80 border-l-4 border-l-green-500',

@@ -34,6 +34,7 @@ export interface UseRegistrationFormOptions {
   mode?: 'admin' | 'user';
   initialStep?: RegistrationStep;
   isNew?: boolean;
+  readOnly?: boolean;
 }
 
 export interface UseRegistrationFormResult {
@@ -74,6 +75,7 @@ export function useRegistrationForm({
   mode = 'user',
   initialStep = 'identity',
   isNew = false,
+  readOnly = false,
 }: UseRegistrationFormOptions): UseRegistrationFormResult {
   const isAdmin = mode === 'admin';
 
@@ -243,6 +245,7 @@ export function useRegistrationForm({
   // Se o gênero mudar, remove seleções de categorias incompatíveis
   const handleUpdateField = useCallback(
     <K extends keyof RegistrationFormData>(field: K, value: RegistrationFormData[K]) => {
+      if (readOnly) return;
       if (field === 'gender') {
         const newGender = value as 'M' | 'F';
         setFormData((prev) => {
@@ -260,7 +263,7 @@ export function useRegistrationForm({
       }
       setFormData((prev) => ({ ...prev, [field]: value }));
     },
-    [event.categories]
+    [event.categories, readOnly]
   );
 
   // ─── Motor de Preço ────────────────────────────────────────────────────────
@@ -324,6 +327,7 @@ export function useRegistrationForm({
 
   // ─── Seleção de Categorias ─────────────────────────────────────────────────
   const toggleCategory = useCallback((categoryId: string) => {
+    if (readOnly) return;
     setFormData((prev) => {
       const exists = prev.categoryIds.includes(categoryId);
       if (!exists && groupConflictCategoryIds.includes(categoryId)) return prev;
@@ -342,9 +346,10 @@ export function useRegistrationForm({
         categoryPartners: nextCategoryPartners,
       };
     });
-  }, [groupConflictCategoryIds]);
+  }, [groupConflictCategoryIds, readOnly]);
 
   const updateCategoryPartner = useCallback((categoryId: string, partner: CategoryPartnerInfo) => {
+    if (readOnly) return;
     setFormData((prev) => ({
       ...prev,
       categoryPartners: {
@@ -352,15 +357,16 @@ export function useRegistrationForm({
         [categoryId]: partner,
       },
     }));
-  }, []);
+  }, [readOnly]);
 
   const removeCategoryPartner = useCallback((categoryId: string) => {
+    if (readOnly) return;
     setFormData((prev) => {
       const nextPartners = { ...prev.categoryPartners };
       delete nextPartners[categoryId];
       return { ...prev, categoryPartners: nextPartners };
     });
-  }, []);
+  }, [readOnly]);
 
   // ─── Validações por Etapa ──────────────────────────────────────────────────
   const isStepValid = useCallback(
@@ -469,30 +475,32 @@ export function useRegistrationForm({
   // ─── Navegação entre Steps ─────────────────────────────────────────────────
   const goToStep = useCallback(
     (target: RegistrationStep) => {
-      const targetIndex = stepOrder.indexOf(target);
-      const currentIndex = stepOrder.indexOf(currentStep);
-      if (targetIndex > currentIndex) {
-        if (!isStepValid(currentStep).isValid) return;
-        if (isNew) {
-          for (let i = currentIndex; i < targetIndex; i++) {
-            if (!isStepValid(stepOrder[i]).isValid) return;
+      if (!readOnly) {
+        const targetIndex = stepOrder.indexOf(target);
+        const currentIndex = stepOrder.indexOf(currentStep);
+        if (targetIndex > currentIndex) {
+          if (!isStepValid(currentStep).isValid) return;
+          if (isNew) {
+            for (let i = currentIndex; i < targetIndex; i++) {
+              if (!isStepValid(stepOrder[i]).isValid) return;
+            }
           }
         }
       }
       setCurrentStep(target);
     },
-    [currentStep, isNew, isStepValid, stepOrder]
+    [currentStep, isNew, isStepValid, readOnly, stepOrder]
   );
 
   const goToNextStep = useCallback((): boolean => {
     const currentIndex = stepOrder.indexOf(currentStep);
-    if (!isStepValid(currentStep).isValid) return false;
+    if (!readOnly && !isStepValid(currentStep).isValid) return false;
     if (currentIndex < stepOrder.length - 1) {
       setCurrentStep(stepOrder[currentIndex + 1]);
       return true;
     }
     return false;
-  }, [currentStep, isStepValid, stepOrder]);
+  }, [currentStep, isStepValid, readOnly, stepOrder]);
 
   const goToPrevStep = useCallback(() => {
     const currentIndex = stepOrder.indexOf(currentStep);

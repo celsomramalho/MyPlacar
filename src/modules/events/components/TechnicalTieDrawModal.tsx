@@ -1,37 +1,113 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Trophy, Dices, RotateCcw, Check, AlertCircle } from 'lucide-react';
 import type { PlayerStanding, TournamentEntry } from '../types';
+import type { TeamStanding } from '../domain/brackets';
 import { formatRegistrationId } from '../types';
 
 export interface TechnicalTieDrawModalProps {
   isOpen: boolean;
   categoryName?: string;
-  standings: PlayerStanding[];
+  standings?: PlayerStanding[];
+  teamStandings?: TeamStanding[];
   currentWinnerKeys?: string[];
   onClose: () => void;
   onConfirm: (winnerKeys: string[]) => void;
+}
+
+interface DrawCandidate {
+  key: string;
+  aliases: string[];
+  label: string;
+  badge?: string;
+  wins: number;
+  gamesDiff: number;
+  gamesWon: number;
+  gamesLost: number;
+  played: number;
+  rank?: number;
+  isTechnicalTie?: boolean;
+  tieBreakNote?: string;
 }
 
 interface TieGroup {
   id: string;
   rankRange: string;
   baseRank: number;
-  standings: PlayerStanding[];
+  standings: DrawCandidate[];
 }
 
 const getPlayerCandidateKey = (entry: TournamentEntry): string => {
   return (entry.pin || entry.email || String(entry.registrationId || '') || entry.name || '').trim();
 };
 
+const toDrawCandidates = (
+  standings: PlayerStanding[],
+  teamStandings: TeamStanding[]
+): DrawCandidate[] => {
+  if (teamStandings.length > 0) {
+    return teamStandings.map((st) => {
+      const p1Name = st.pair.p1?.nickname || st.pair.p1?.name || 'Atleta 1';
+      const p2Name = st.pair.p2?.nickname || st.pair.p2?.name || 'Atleta 2';
+      const teamCode = (st.pair.teamCode || '').trim();
+      const key = st.pair.id || teamCode || `${p1Name}_${p2Name}`;
+      return {
+        key,
+        aliases: [key, st.pair.id, teamCode].filter(Boolean).map((v) => v.toLowerCase().trim()),
+        label: `${p1Name} & ${p2Name}`,
+        badge: teamCode || undefined,
+        wins: st.wins,
+        gamesDiff: st.gamesDiff,
+        gamesWon: st.gamesWon,
+        gamesLost: st.gamesLost,
+        played: st.played,
+        rank: st.rank,
+        isTechnicalTie: st.isTechnicalTie,
+        tieBreakNote: st.tieBreakNote,
+      };
+    });
+  }
+
+  return standings.map((st) => {
+    const entry = st.entry;
+    const key = getPlayerCandidateKey(entry);
+    const regId = formatRegistrationId(entry.registrationId);
+    return {
+      key,
+      aliases: [
+        key,
+        entry.pin || '',
+        entry.email || '',
+        String(entry.registrationId || ''),
+        entry.registrationId ? `reg_${entry.registrationId}` : '',
+      ]
+        .filter(Boolean)
+        .map((v) => v.toLowerCase().trim()),
+      label: entry.name || entry.nickname || 'Atleta sem nome',
+      badge: regId ? `#${regId}` : undefined,
+      wins: st.wins,
+      gamesDiff: st.gamesDiff,
+      gamesWon: st.gamesWon,
+      gamesLost: st.gamesLost,
+      played: st.played,
+      rank: st.rank,
+      isTechnicalTie: st.isTechnicalTie,
+      tieBreakNote: st.tieBreakNote,
+    };
+  });
+};
+
 export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
   isOpen,
   categoryName,
-  standings,
+  standings = [],
+  teamStandings = [],
   currentWinnerKeys = [],
   onClose,
   onConfirm,
 }) => {
   const [selectedWinners, setSelectedWinners] = useState<string[]>([]);
+  const isTeamMode = teamStandings.length > 0;
+  const participantNoun = isTeamMode ? 'duplas' : 'atletas';
 
   useEffect(() => {
     if (isOpen) {
@@ -39,37 +115,34 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
     }
   }, [isOpen, currentWinnerKeys]);
 
-  // Filtra atletas que estão em empate técnico ou já envolvidos em desempate por sorteio
+  const normalizedAll = useMemo(
+    () => toDrawCandidates(standings, teamStandings),
+    [standings, teamStandings]
+  );
+
+  // Filtra participantes que estão em empate técnico ou já envolvidos em desempate por sorteio
   const tiedCandidates = useMemo(() => {
-    return standings.filter(
+    return normalizedAll.filter(
       (st) => st.isTechnicalTie || Boolean(st.tieBreakNote && st.tieBreakNote.toLowerCase().includes('sorteio'))
     );
-  }, [standings]);
+  }, [normalizedAll]);
 
-  const rawCandidates = tiedCandidates.length >= 2 ? tiedCandidates : standings;
+  const rawCandidates = tiedCandidates.length >= 2 ? tiedCandidates : normalizedAll;
 
   // Deduplica rigorosamente os candidatos para evitar duplicações e keys repetidas
   const candidates = useMemo(() => {
     const seen = new Set<string>();
     return rawCandidates.filter((st) => {
-      const key = (
-        st.entry.pin ||
-        st.entry.email ||
-        (st.entry.registrationId ? `reg_${st.entry.registrationId}` : '') ||
-        st.entry.name ||
-        ''
-      )
-        .toLowerCase()
-        .trim();
+      const key = st.key.toLowerCase().trim();
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
   }, [rawCandidates]);
 
-  // Agrupa os atletas por empate real (mesmas estatísticas de jogo)
+  // Agrupa por empate real (mesmas estatísticas de jogo)
   const tieGroups: TieGroup[] = useMemo(() => {
-    const groupMap = new Map<string, PlayerStanding[]>();
+    const groupMap = new Map<string, DrawCandidate[]>();
     candidates.forEach((st) => {
       const statKey = `${st.wins}_${st.gamesDiff}_${st.gamesWon}_${st.gamesLost}_${st.played}`;
       const list = groupMap.get(statKey) || [];
@@ -103,49 +176,33 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isSelected = (entry: TournamentEntry): boolean => {
-    const key = getPlayerCandidateKey(entry).toLowerCase();
-    const pin = (entry.pin || '').toLowerCase();
-    const email = (entry.email || '').toLowerCase();
-    const regId = String(entry.registrationId || '').toLowerCase();
-
-    return selectedWinners.some((w) => {
-      const target = (w || '').toLowerCase().trim();
-      return target === key || target === pin || target === email || target === regId;
-    });
+  const isSelected = (candidate: DrawCandidate): boolean => {
+    return selectedWinners.some((w) => candidate.aliases.includes((w || '').toLowerCase().trim()));
   };
 
-  const getWinnerOrderInGroup = (entry: TournamentEntry, groupStandings: PlayerStanding[]): number => {
-    const groupKeys = groupStandings.map((s) => getPlayerCandidateKey(s.entry).toLowerCase());
-    const groupSelected = selectedWinners.filter((w) => groupKeys.includes(w.toLowerCase()));
-
-    const key = getPlayerCandidateKey(entry).toLowerCase();
-    const pin = (entry.pin || '').toLowerCase();
-    const email = (entry.email || '').toLowerCase();
-    const regId = String(entry.registrationId || '').toLowerCase();
+  const getWinnerOrderInGroup = (candidate: DrawCandidate, groupStandings: DrawCandidate[]): number => {
+    const groupAliases = new Set(groupStandings.flatMap((s) => s.aliases));
+    const groupSelected = selectedWinners.filter((w) => groupAliases.has((w || '').toLowerCase().trim()));
 
     for (let i = 0; i < groupSelected.length; i++) {
       const target = groupSelected[i].toLowerCase().trim();
-      if (target === key || target === pin || target === email || target === regId) {
+      if (candidate.aliases.includes(target)) {
         return i + 1;
       }
     }
     return 0;
   };
 
-  const handleToggleCandidateInGroup = (entry: TournamentEntry, groupStandings: PlayerStanding[]) => {
-    const primaryKey = getPlayerCandidateKey(entry);
+  const handleToggleCandidateInGroup = (candidate: DrawCandidate, groupStandings: DrawCandidate[]) => {
+    const primaryKey = candidate.key;
     if (!primaryKey) return;
 
-    const groupKeys = new Set(
-      groupStandings.map((s) => getPlayerCandidateKey(s.entry).toLowerCase())
-    );
-
-    const isAlreadySelected = isSelected(entry);
+    const groupAliases = new Set(groupStandings.flatMap((s) => s.aliases));
+    const isAlreadySelected = isSelected(candidate);
 
     if (groupStandings.length === 2) {
       setSelectedWinners((prev) => {
-        const withoutGroup = prev.filter((k) => !groupKeys.has(k.toLowerCase()));
+        const withoutGroup = prev.filter((k) => !groupAliases.has(k.toLowerCase().trim()));
         if (isAlreadySelected) {
           return withoutGroup;
         }
@@ -154,42 +211,32 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
     } else {
       setSelectedWinners((prev) => {
         if (isAlreadySelected) {
-          return prev.filter(
-            (k) =>
-              k.toLowerCase() !== primaryKey.toLowerCase() &&
-              k.toLowerCase() !== (entry.pin || '').toLowerCase() &&
-              k.toLowerCase() !== (entry.email || '').toLowerCase()
-          );
+          return prev.filter((k) => !candidate.aliases.includes(k.toLowerCase().trim()));
         }
         return [...prev, primaryKey];
       });
     }
   };
 
-  const handleRandomDrawGroup = (groupStandings: PlayerStanding[]) => {
+  const handleRandomDrawGroup = (groupStandings: DrawCandidate[]) => {
     const shuffled = [...groupStandings];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
 
-    const groupKeys = new Set(
-      groupStandings.map((s) => getPlayerCandidateKey(s.entry).toLowerCase())
-    );
-
-    const newGroupWinners = shuffled.map((st) => getPlayerCandidateKey(st.entry));
+    const groupAliases = new Set(groupStandings.flatMap((s) => s.aliases));
+    const newGroupWinners = shuffled.map((st) => st.key);
 
     setSelectedWinners((prev) => {
-      const withoutGroup = prev.filter((k) => !groupKeys.has(k.toLowerCase()));
+      const withoutGroup = prev.filter((k) => !groupAliases.has(k.toLowerCase().trim()));
       return [...withoutGroup, ...newGroupWinners];
     });
   };
 
-  const handleClearGroup = (groupStandings: PlayerStanding[]) => {
-    const groupKeys = new Set(
-      groupStandings.map((s) => getPlayerCandidateKey(s.entry).toLowerCase())
-    );
-    setSelectedWinners((prev) => prev.filter((k) => !groupKeys.has(k.toLowerCase())));
+  const handleClearGroup = (groupStandings: DrawCandidate[]) => {
+    const groupAliases = new Set(groupStandings.flatMap((s) => s.aliases));
+    setSelectedWinners((prev) => prev.filter((k) => !groupAliases.has(k.toLowerCase().trim())));
   };
 
   const handleRandomDrawAll = () => {
@@ -239,7 +286,7 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
           <div className="p-3.5 bg-amber-50 border border-amber-200/80 rounded-2xl text-xs text-amber-900 leading-relaxed font-medium flex items-start gap-2.5">
             <AlertCircle size={18} className="text-amber-600 shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold">Como funciona:</span> O sorteio dos inscritos em empate técnico ocorre manualmente. Clique nos atletas na ordem em que foram sorteados para cada colocação.
+              <span className="font-bold">Como funciona:</span> O sorteio em caso de empate técnico ocorre manualmente. Clique nos {participantNoun} na ordem em que foram sorteados para cada colocação.
             </div>
           </div>
 
@@ -247,7 +294,7 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
             <span className="text-xs font-black text-slate-700">
               {tieGroups.length > 1
                 ? `${tieGroups.length} empates separados encontrados`
-                : `Atletas em empate (${candidates.length})`}
+                : `${isTeamMode ? 'Duplas' : 'Atletas'} em empate (${candidates.length})`}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -277,8 +324,8 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
           <div className="space-y-6">
             {tieGroups.map((group) => {
               const sample = group.standings[0];
-              const groupKeys = group.standings.map((s) => getPlayerCandidateKey(s.entry).toLowerCase());
-              const hasAnySelectedInGroup = selectedWinners.some((w) => groupKeys.includes(w.toLowerCase()));
+              const groupAliases = new Set(group.standings.flatMap((s) => s.aliases));
+              const hasAnySelectedInGroup = selectedWinners.some((w) => groupAliases.has(w.toLowerCase().trim()));
 
               return (
                 <div
@@ -293,7 +340,7 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
                           Disputa do {group.rankRange}
                         </span>
                         <span className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md">
-                          {group.standings.length} atletas
+                          {group.standings.length} {participantNoun}
                         </span>
                       </div>
                       <p className="text-[11px] font-bold text-slate-500 mt-0.5">
@@ -324,19 +371,17 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Cards dos atletas deste grupo */}
+                  {/* Cards dos candidatos deste grupo */}
                   <div className="space-y-2">
                     {group.standings.map((st, idx) => {
-                      const entry = st.entry;
-                      const selected = isSelected(entry);
-                      const orderInGroup = getWinnerOrderInGroup(entry, group.standings);
-                      const regId = formatRegistrationId(entry.registrationId);
-                      const candidateKey = getPlayerCandidateKey(entry) || `cand_${group.id}_${idx}`;
+                      const selected = isSelected(st);
+                      const orderInGroup = getWinnerOrderInGroup(st, group.standings);
+                      const candidateKey = st.key || `cand_${group.id}_${idx}`;
 
                       return (
                         <div
                           key={`${candidateKey}_${idx}`}
-                          onClick={() => handleToggleCandidateInGroup(entry, group.standings)}
+                          onClick={() => handleToggleCandidateInGroup(st, group.standings)}
                           className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                             selected
                               ? 'border-emerald-500 bg-emerald-50/70 shadow-xs ring-2 ring-emerald-500/20'
@@ -358,17 +403,17 @@ export const TechnicalTieDrawModal: React.FC<TechnicalTieDrawModalProps> = ({
                                   `#${orderInGroup}`
                                 )
                               ) : (
-                                regId || st.rank || '—'
+                                st.badge || st.rank || '—'
                               )}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <p className="text-sm font-black text-slate-800 truncate">
-                                  {entry.name || entry.nickname || 'Atleta sem nome'}
+                                  {st.label}
                                 </p>
-                                {regId && (
+                                {st.badge && (
                                   <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
-                                    #{regId}
+                                    {st.badge}
                                   </span>
                                 )}
                               </div>
