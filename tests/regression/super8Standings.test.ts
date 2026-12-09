@@ -409,7 +409,7 @@ describe('S8-T06 - Opções de Desempate Técnico: Alfabético, Sorteio e Rank C
     return { a, b, c, entries, matches };
   };
 
-  it('quando technicalTieBreak é "Rank Compartilhado" (padrão), ambos recebem a mesma posição e nota explicativa', () => {
+  it('ignora "Rank Compartilhado" e aguarda o sorteio no Super 8 rotativo', () => {
     const { entries, matches } = setupTiedMatchData();
 
     const standings = calculateSuper8PlayerStandings(entries, matches, {
@@ -424,11 +424,11 @@ describe('S8-T06 - Opções de Desempate Técnico: Alfabético, Sorteio e Rank C
     expect(aliceS.rank).toBe(2);
     expect(betoS.isTechnicalTie).toBe(true);
     expect(aliceS.isTechnicalTie).toBe(true);
-    expect(betoS.tieBreakNote).toBe('Empate técnico (critérios iguais; V 1, SG -3, GP 13, GC 16)');
-    expect(aliceS.tieBreakNote).toBe('Empate técnico (critérios iguais; V 1, SG -3, GP 13, GC 16)');
+    expect(betoS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -3, GP 13, GC 16)');
+    expect(aliceS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -3, GP 13, GC 16)');
   });
 
-  it('quando technicalTieBreak é "Alfabético", desempata pelo nome e atribui ranks sequenciais', () => {
+  it('ignora "Alfabético" e aguarda sorteio no Super 8 rotativo', () => {
     const { entries, matches } = setupTiedMatchData();
 
     const standings = calculateSuper8PlayerStandings(entries, matches, {
@@ -439,13 +439,12 @@ describe('S8-T06 - Opções de Desempate Técnico: Alfabético, Sorteio e Rank C
     const betoS = standings.find((s) => s.entry.name === 'Beto Costa')!;
     const aliceS = standings.find((s) => s.entry.name === 'Alice Silva')!;
 
-    // "Alice Silva" vem antes de "Beto Costa" no alfabeto
     expect(aliceS.rank).toBe(2);
-    expect(betoS.rank).toBe(3);
-    expect(aliceS.isTechnicalTie).toBe(false);
-    expect(betoS.isTechnicalTie).toBe(false);
-    expect(aliceS.tieBreakNote).toBe('Desempate por ordem alfabética: Alice Silva (V 1, SG -3, GP 13, GC 16)');
-    expect(betoS.tieBreakNote).toBe('Desempate por ordem alfabética: Beto Costa (V 1, SG -3, GP 13, GC 16)');
+    expect(betoS.rank).toBe(2);
+    expect(aliceS.isTechnicalTie).toBe(true);
+    expect(betoS.isTechnicalTie).toBe(true);
+    expect(aliceS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -3, GP 13, GC 16)');
+    expect(betoS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 1, SG -3, GP 13, GC 16)');
   });
 
   it('quando technicalTieBreak é "Sorteio" sem indicação de ganhador, aguarda sorteio com rank compartilhado', () => {
@@ -631,7 +630,9 @@ describe('S8-T07 - Regras oficiais Super 8 Individual (6 critérios sem % de gam
       makeMatch('m8', d, pX, c, pY, '6/0', true),
     ];
 
-    const standings = calculateSuper8PlayerStandings(fourEntries, balancedMatches, 'wins');
+    // O empate original por vitórias envolve A, B, C e D; limitar o cálculo a A/B
+    // valida que o confronto direto (incluindo saldo direto) só entra quando são exatamente dois.
+    const standings = calculateSuper8PlayerStandings([a, b], balancedMatches, 'wins');
     const aS = standings.find((s) => s.entry.name === 'Ana')!;
     const bS = standings.find((s) => s.entry.name === 'Bruno')!;
 
@@ -693,7 +694,7 @@ describe('S8-T07 - Regras oficiais Super 8 Individual (6 critérios sem % de gam
     expect(aS.tieBreakNote).toBe('Empate técnico (aguardando sorteio; V 2, SG 0, GP 14, GC 14)');
   });
 
-  it('quando 3 atletas empatam em vitórias mas SG isola 2 atletas com mesmo SG e GP, aplica confronto direto apenas entre os 2', () => {
+  it('quando 3 atletas empatam em vitórias, não aplica confronto direto ao subgrupo formado por SG/GP', () => {
     const a = makeEntry('Ana');
     const b = makeEntry('Bruno');
     const c = makeEntry('Carlos');
@@ -702,7 +703,8 @@ describe('S8-T07 - Regras oficiais Super 8 Individual (6 critérios sem % de gam
     const pY = makeEntry('PY');
     const entries = [a, b, c, d];
 
-    // A, B, C têm 1 vitória cada; A tem SG +2 (fica à frente); B e C têm SG -2 e GP 10 -> aplicam H2H entre si!
+    // A, B, C têm 1 vitória cada; A tem SG +2. B e C formam um subgrupo com SG/GP iguais,
+    // mas o empate original tinha 3 atletas e deve ir a sorteio sem confronto direto.
     const finalMatches: TournamentMatch[] = [
       makeMatch('m1', a, pX, d, pY, '7/1', true),
       makeMatch('m2', d, pX, a, pY, '6/2', true),
@@ -718,9 +720,11 @@ describe('S8-T07 - Regras oficiais Super 8 Individual (6 critérios sem % de gam
     const cS = standings.find((s) => s.entry.name === 'Carlos')!;
 
     expect(aS.rank).toBeLessThan(bS.rank!);
-    expect(bS.rank).toBeLessThan(cS.rank!);
-    expect(bS.tieBreakNote).toBe('Desempate por vitórias no confronto direto: 1–0');
-    expect(cS.tieBreakNote).toBe('Desempate por vitórias no confronto direto: 0–1');
+    expect(bS.rank).toBe(cS.rank);
+    expect(bS.isTechnicalTie).toBe(true);
+    expect(cS.isTechnicalTie).toBe(true);
+    expect(bS.tieBreakNote).toContain('aguardando sorteio');
+    expect(cS.tieBreakNote).toContain('aguardando sorteio');
   });
 
   it('resolveIndividualStandingsOptions força Sorteio e remove % de games só no Super 8 Individual, sem alterar Ranking nem Super 8 duplas', () => {
@@ -957,8 +961,8 @@ describe('S8-T08 - Super 8 Duplas Fixas (scoreTarget === Time, 5 critérios)', (
       '1. Maior número de vitórias.',
       '2. Maior saldo geral de games (games pró menos games contra).',
       '3. Maior número de games pró.',
-      '4. Confronto direto, exclusivamente quando houver exatamente duas duplas empatadas nos três critérios anteriores.',
-      '5. Sorteio, quando permanecer o empate ou quando houver três ou mais duplas empatadas.',
+      '4. Confronto direto, exclusivamente quando o grupo original do empate tiver exatamente duas duplas empatadas nos três critérios anteriores.',
+      '5. Sorteio, quando o empate permanecer após o confronto direto ou quando três ou mais duplas empatarem nos três primeiros critérios, sem confronto direto entre subgrupos.',
     ]);
 
     const pdfHtml = renderCategoryCalculationPagesHtml(super8Event, fixedCategory, [], [], [], criteria).join('');
