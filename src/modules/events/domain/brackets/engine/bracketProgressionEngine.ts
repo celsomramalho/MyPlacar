@@ -254,7 +254,8 @@ const resolveFixedTeamDrawSubgroup = (
 const resolveFixedTeamTies = (
   group: TeamStanding[],
   matches: TournamentMatch[],
-  drawWinners: string[] = []
+  drawWinners: string[] = [],
+  allowHeadToHead = true
 ): TeamStanding[] => {
   if (group.length <= 1) return group;
 
@@ -287,18 +288,20 @@ const resolveFixedTeamTies = (
     // 4º Critério: Confronto direto (exclusivo quando exatamente 2 duplas empatam nos 3 critérios anteriores)
     let t1DirectWins = 0;
     let t2DirectWins = 0;
-    matches.forEach((m) => {
-      if (m.status !== 'finished') return;
-      const isDirect =
-        (m.pair1Id === t1.pair.id && m.pair2Id === t2.pair.id) ||
-        (m.pair1Id === t2.pair.id && m.pair2Id === t1.pair.id);
-      if (!isDirect) return;
+    if (allowHeadToHead) {
+      matches.forEach((m) => {
+        if (m.status !== 'finished') return;
+        const isDirect =
+          (m.pair1Id === t1.pair.id && m.pair2Id === t2.pair.id) ||
+          (m.pair1Id === t2.pair.id && m.pair2Id === t1.pair.id);
+        if (!isDirect) return;
 
-      const { g1, g2 } = parseScoresFromMatch(m);
-      const winnerId = m.winnerPairId || (g1 !== g2 ? (g1 > g2 ? m.pair1Id : m.pair2Id) : undefined);
-      if (winnerId === t1.pair.id) t1DirectWins += 1;
-      else if (winnerId === t2.pair.id) t2DirectWins += 1;
-    });
+        const { g1, g2 } = parseScoresFromMatch(m);
+        const winnerId = m.winnerPairId || (g1 !== g2 ? (g1 > g2 ? m.pair1Id : m.pair2Id) : undefined);
+        if (winnerId === t1.pair.id) t1DirectWins += 1;
+        else if (winnerId === t2.pair.id) t2DirectWins += 1;
+      });
+    }
 
     if (t1DirectWins !== t2DirectWins) {
       const winner = t1DirectWins > t2DirectWins ? t1 : t2;
@@ -334,7 +337,7 @@ const resolveFixedTeamTies = (
         st.tieBreakNote = `Posição definida pelo saldo geral de games: ${formatSignedFixedTeamStat(st.gamesDiff)} (${st.gamesWon}–${st.gamesLost})`;
         result.push(st);
       } else {
-        result.push(...resolveFixedTeamTies(subgroup, matches, drawWinners));
+        result.push(...resolveFixedTeamTies(subgroup, matches, drawWinners, allowHeadToHead));
       }
     });
 
@@ -360,7 +363,7 @@ const resolveFixedTeamTies = (
         st.tieBreakNote = `Desempate por games pró: ${st.gamesWon}`;
         result.push(st);
       } else {
-        result.push(...resolveFixedTeamTies(subgroup, matches, drawWinners));
+        result.push(...resolveFixedTeamTies(subgroup, matches, drawWinners, allowHeadToHead));
       }
     });
 
@@ -485,7 +488,7 @@ export const calculateSuper8FixedTeamStandings = (
       return;
     }
 
-    finalSortedStandings.push(...resolveFixedTeamTies(group, matches, drawWinners));
+    finalSortedStandings.push(...resolveFixedTeamTies(group, matches, drawWinners, group.length === 2));
   });
 
   finalSortedStandings.forEach((st, idx) => {

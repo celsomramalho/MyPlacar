@@ -242,7 +242,9 @@ export const buildEventCalculationWorkbook = (
       const headToHeadFilter = `((${isPlayerOnA}*${isOpponentOnB})+(${isPlayerOnB}*${isOpponentOnA}))`;
       const headToHeadCount = `SUMPRODUCT(${headToHeadFilter}*--((${sideAGames}+${sideBGames})>0))`;
       const headToHeadBalance = `SUMPRODUCT(${isPlayerOnA}*${isOpponentOnB}*(${sideAGames}-${sideBGames}))+SUMPRODUCT(${isPlayerOnB}*${isOpponentOnA}*(${sideBGames}-${sideAGames}))`;
-      const tiedPairCount = `COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r})=2`;
+      const tiedPairCount = isSuper8FixedTeams || isSuper8Individual
+        ? `AND(COUNTIF(${winsRange},E${r})=2,COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r})=2)`
+        : `COUNTIFS(${winsRange},E${r},${gamesDiffRange},F${r},${gamesForRange},G${r})=2`;
       const headToHeadWins = `IF(${tiedPairCount},IF(${headToHeadCount}>0,SUMPRODUCT(${isPlayerOnA}*${isOpponentOnB}*(${winnerRef}=1))+SUMPRODUCT(${isPlayerOnB}*${isOpponentOnA}*(${winnerRef}=2)),""),"")`;
       const headToHeadSaldo = `IF(${tiedPairCount},IF(${headToHeadCount}>0,${headToHeadBalance},""),"")`;
       const baseRankFormula = isSuper8FixedTeams

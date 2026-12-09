@@ -34,8 +34,8 @@ export const getCategoryTieBreakCriteria = (
       '1. Maior número de vitórias.',
       '2. Maior saldo geral de games (games pró menos games contra).',
       '3. Maior número de games pró.',
-      '4. Confronto direto, exclusivamente quando houver exatamente duas duplas empatadas nos três critérios anteriores.',
-      '5. Sorteio, quando permanecer o empate ou quando houver três ou mais duplas empatadas.',
+      '4. Confronto direto, exclusivamente quando o grupo original do empate tiver exatamente duas duplas empatadas nos três critérios anteriores.',
+      '5. Sorteio, quando o empate permanecer após o confronto direto ou quando três ou mais duplas empatarem nos três primeiros critérios, sem confronto direto entre subgrupos.',
     ];
   }
 

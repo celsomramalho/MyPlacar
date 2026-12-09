@@ -209,7 +209,8 @@ const resolvePlayerTies = (
   matches: TournamentMatch[],
   technicalTieBreak: TechnicalTieBreakOption = 'Sorteio',
   drawWinners: string[] = [],
-  includeGamesPctTieBreak = false
+  includeGamesPctTieBreak = false,
+  allowHeadToHead = true
 ): PlayerStanding[] => {
   if (group.length <= 1) return group;
 
@@ -240,7 +241,11 @@ const resolvePlayerTies = (
     }
 
     // 4º e 5º Critérios: Confronto Direto (exclusivamente para exatamente 2 atletas empatados nos 3 critérios anteriores)
-    const h2h = getPlayersHeadToHead(p1.entry, p2.entry, matches);
+    // Em empates originalmente com 3+ atletas, SG/GP podem formar subgrupos
+    // de dois, mas esses subgrupos não habilitam confronto direto.
+    const h2h = allowHeadToHead
+      ? getPlayersHeadToHead(p1.entry, p2.entry, matches)
+      : { matchesCount: 0, p1Wins: 0, p2Wins: 0, p1Games: 0, p2Games: 0 };
     if (h2h.matchesCount > 0) {
       if (h2h.p1Wins !== h2h.p2Wins) {
         const winner = h2h.p1Wins > h2h.p2Wins ? p1 : p2;
@@ -299,7 +304,7 @@ const resolvePlayerTies = (
         st.tieBreakNote = `Posição definida pelo saldo geral de games: ${formatSignedStat(st.gamesDiff)} (${st.gamesWon}–${st.gamesLost})`;
         result.push(st);
       } else {
-        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
+        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak, allowHeadToHead);
         result.push(...resolved);
       }
     });
@@ -326,7 +331,7 @@ const resolvePlayerTies = (
         st.tieBreakNote = `Desempate por games pró: ${st.gamesWon}`;
         result.push(st);
       } else {
-        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
+        const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak, allowHeadToHead);
         result.push(...resolved);
       }
     });
@@ -359,7 +364,7 @@ const resolvePlayerTies = (
           st.tieBreakNote = `Desempate por maior % de games: ${(Number(pct) * 100).toFixed(1)}% (${st.gamesWon}/${st.gamesWon + st.gamesLost})`;
           result.push(st);
         } else {
-          const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
+          const resolved = resolvePlayerTies(subgroup, matches, technicalTieBreak, drawWinners, includeGamesPctTieBreak, allowHeadToHead);
           result.push(...resolved);
         }
       });
@@ -391,7 +396,10 @@ export const calculateSuper8PlayerStandings = (
       ? { scoringMode: optionsOrMode }
       : optionsOrMode || {};
   const scoringMode = options.scoringMode || 'wins';
-  const includeGamesPctTieBreak = options.includeGamesPctTieBreak ?? (scoringMode === 'rankingPoints');
+  const isRotatingSuper8Ranking = scoringMode === 'wins';
+  const includeGamesPctTieBreak = isRotatingSuper8Ranking
+    ? false
+    : options.includeGamesPctTieBreak ?? true;
   const defaultTechnicalTieBreak: TechnicalTieBreakOption =
     scoringMode === 'wins' && !includeGamesPctTieBreak ? 'Sorteio' : 'Rank compartilhado';
   const technicalTieBreak = options.technicalTieBreak || defaultTechnicalTieBreak;
@@ -534,7 +542,14 @@ export const calculateSuper8PlayerStandings = (
       return;
     }
 
-    const resolved = resolvePlayerTies(group, categoryMatches, technicalTieBreak, drawWinners, includeGamesPctTieBreak);
+    const resolved = resolvePlayerTies(
+      group,
+      categoryMatches,
+      isRotatingSuper8Ranking ? 'Sorteio' : technicalTieBreak,
+      drawWinners,
+      includeGamesPctTieBreak,
+      group.length === 2
+    );
     finalSortedStandings.push(...resolved);
   });
 
