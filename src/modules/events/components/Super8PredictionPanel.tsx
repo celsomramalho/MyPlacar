@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, Sparkles, Star, Trophy } from 'lucide-react';
 import {
   isActiveTournamentEntry,
@@ -76,6 +76,8 @@ export const Super8PredictionPanel: React.FC<Props> = ({
   premiumAthleteEmail,
   premiumAthletePin,
 }) => {
+  const [standingsOpen, setStandingsOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const result = useMemo(() => {
     if (!enabled || !canUseSuper8Predictor(event, category, isSevenGamesFormat)) return null;
     return calculateSuper8Prediction({
@@ -191,10 +193,16 @@ export const Super8PredictionPanel: React.FC<Props> = ({
 
       <div className="space-y-5 p-4">
         <div>
-          <div className="mb-2 flex items-center gap-2 text-slate-800">
-            <Trophy size={15} className="text-amber-500" />
-            <h5 className="text-xs font-black">Classificação atual e chance de pódio</h5>
-          </div>
+          <button
+            type="button"
+            aria-expanded={standingsOpen}
+            onClick={() => setStandingsOpen((open) => !open)}
+            className="mb-2 flex w-full items-center justify-between gap-2 text-left text-slate-800"
+          >
+            <span className="flex items-center gap-2"><Trophy size={15} className="text-amber-500" /><span className="text-xs font-black">Classificação atual e chance de pódio</span></span>
+            <ChevronDown size={15} className={`shrink-0 text-slate-400 transition-transform ${standingsOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {standingsOpen && <>
           <div className="overflow-hidden rounded-2xl border border-slate-100">
             <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_2.8rem_3rem_3.8rem] items-center gap-1.5 bg-slate-50 px-2 py-2 text-[8px] font-black uppercase tracking-wide text-slate-400">
               <span>#</span><span className="normal-case">Atleta</span><span className="text-center">V / SG</span><span className="text-center normal-case">{skillColumnLabel}</span><span className="text-right normal-case">Pódio</span>
@@ -226,19 +234,30 @@ export const Super8PredictionPanel: React.FC<Props> = ({
           <p className="mt-1.5 text-[10px] font-medium leading-relaxed text-slate-400">
             Estimativa calculada a partir dos placares lançados e dos critérios de classificação desta categoria.
           </p>
+          </>}
         </div>
 
         <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h5 className="text-xs font-black text-slate-800">
-              {result.currentRound
-                ? `Previsões da Rodada ${result.currentRound}`
-                : result.matchReview.length > 0 ? 'Conferência das previsões' : 'Classificação projetada'}
-            </h5>
-            {result.currentRound > 0 && <span className="text-[10px] font-bold text-slate-400">antes dos próximos jogos</span>}
-          </div>
+          {result.nextMatches.length === 0 && result.matchReview.length > 0 ? (
+            <button
+              type="button"
+              aria-expanded={reviewOpen}
+              onClick={() => setReviewOpen((open) => !open)}
+              className="mb-2 flex w-full items-center justify-between gap-2 text-left"
+            >
+              <h5 className="text-xs font-black text-slate-800">Conferência das previsões</h5>
+              <ChevronDown size={15} className={`shrink-0 text-slate-400 transition-transform ${reviewOpen ? 'rotate-180' : ''}`} />
+            </button>
+          ) : (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h5 className="text-xs font-black text-slate-800">
+                {result.currentRound ? `Previsões da Rodada ${result.currentRound}` : 'Classificação projetada'}
+              </h5>
+              {result.currentRound > 0 && <span className="text-[10px] font-bold text-slate-400">antes dos próximos jogos</span>}
+            </div>
+          )}
 
-          {result.nextMatches.length === 0 ? (
+          {result.nextMatches.length === 0 && result.matchReview.length > 0 && !reviewOpen ? null : result.nextMatches.length === 0 ? (
             result.matchReview.length > 0 ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
