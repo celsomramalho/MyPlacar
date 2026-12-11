@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, Sparkles, Star, Trophy } from 'lucide-react';
+import { ChevronDown, Sparkles, Star, TrendingUp } from 'lucide-react';
 import type { EventCategory, TournamentEntry, TournamentEvent, TournamentMatch, TournamentPair } from '../types';
 import type { TeamStanding } from '../domain/brackets';
 import {
@@ -139,7 +139,7 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
       <div className="space-y-5 p-4">
         <div>
           <button type="button" aria-expanded={standingsOpen} onClick={() => setStandingsOpen((open) => !open)} className="mb-2 flex w-full items-center justify-between gap-2 text-left text-slate-800">
-            <span className="flex items-center gap-2"><Trophy size={15} className="text-amber-500" /><span className="text-xs font-black">Classificação dos times e chance de pódio</span></span>
+            <span className="flex items-center gap-2"><svg aria-hidden="true" viewBox="0 0 24 24" className="h-[15px] w-[15px] shrink-0 text-amber-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 20h18M4 20v-5h5v5m3 0V8h5v12m2 0v-8h4v8" /></svg><span className="text-xs font-black">Classificação dos times e chance de pódio</span></span>
             <ChevronDown size={15} className={`shrink-0 text-slate-400 transition-transform ${standingsOpen ? 'rotate-180' : ''}`} />
           </button>
           {standingsOpen && <>
@@ -169,7 +169,7 @@ export const Super8FixedTeamsPredictionPanel: React.FC<Props> = ({
         <div>
           {result.nextMatches.length === 0 && result.matchReview.length > 0 ? (
             <button type="button" aria-expanded={reviewOpen} onClick={() => setReviewOpen((open) => !open)} className="mb-2 flex w-full items-center justify-between gap-2 text-left">
-              <h5 className="text-xs font-black text-slate-800">Conferência das previsões</h5>
+              <span className="flex items-center gap-2"><TrendingUp size={15} className="text-sky-600" /><span className="text-xs font-black text-slate-800">Conferência das previsões</span></span>
               <ChevronDown size={15} className={`shrink-0 text-slate-400 transition-transform ${reviewOpen ? 'rotate-180' : ''}`} />
             </button>
           ) : (

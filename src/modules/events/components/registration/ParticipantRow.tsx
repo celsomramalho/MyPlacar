@@ -7,7 +7,6 @@ import { formatRegistrationId } from '../../types';
 
 import { RankingStandingStatsBlock } from '../RankingStandingStatsBlock';
 import { Super8StandingStatsBlock } from '../Super8StandingStatsBlock';
-import { ParticipantMatchHistory } from './ParticipantMatchHistory';
 import { CheckInStatusButton } from '@shared/components/CheckInStatusButton';
 
 export interface ParticipantRowProps {
@@ -44,7 +43,6 @@ export const ParticipantRow: React.FC<ParticipantRowProps> = ({
   categories,
   isCurrentUser = false,
   isSimplified = false,
-  canViewHistory,
   pair,
   pairHighlightClassName,
   standing,
@@ -54,11 +52,6 @@ export const ParticipantRow: React.FC<ParticipantRowProps> = ({
   isSelected = false,
   canSelect = false,
   hasCategoryMatches = false,
-  matches,
-  pairsById,
-  allPairs,
-  orderedQueue,
-  queuePositions,
   onToggleSelect,
   isExpanded = false,
   onToggleExpanded,
@@ -300,19 +293,6 @@ export const ParticipantRow: React.FC<ParticipantRowProps> = ({
         </div>
       )}
 
-      {/* Histórico de partidas do atleta (visível apenas para o próprio jogador, não para o admin) */}
-      {isCurrentUser && matches && matches.length > 0 && (
-        <ParticipantMatchHistory
-          entry={entry}
-          matches={matches}
-          categories={categories}
-          category={category}
-          pairsById={pairsById}
-          allPairs={allPairs}
-          orderedQueue={orderedQueue}
-          queuePositions={queuePositions}
-        />
-      )}
     </div>
   );
 };
